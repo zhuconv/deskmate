@@ -1,0 +1,104 @@
+// Headless: the app against canned backend answers.
+import { expect, open, test, type StubRequest } from "nsh/test";
+
+const BASE = "http://127.0.0.1:47811/testtoken/";
+const NOW = 1_800_000_000;
+
+const agents = [
+  { id: "claude-1", label: "Fill in expense report", color: "#7c5cff", agent: "claude", busy: NOW - 2, tapped: false, ended: null,
+    window: { pid: 1, window_id: 2 } },
+  { id: "codex-2", label: "Tidy up Downloads", color: "#16a34a", agent: "codex", busy: NOW - 900, tapped: false, ended: null },
+];
+const WINDOW = { pid: 1, window_id: 2, app: "Expenses", title: "Expense report", bounds: { x: 100, y: 80, width: 800, height: 500 }, on_screen: true };
+
+// Who holds the window: the person's Take over makes it theirs until they hand it back.
+let held: string | null = null;
+
+const items = [
+  { role: "user", text: "Fill in the train ticket expense form, don't submit yet", time: NOW - 60 },
+  { role: "thinking", id: "t1", title: "Look at the expense form first", text: "Fill date, category and amount in that order.", ms: 4200, time: NOW - 58 },
+  { role: "tool", cua: true, name: "list_windows", what: "List windows of Expenses", id: "t2", status: "done", ms: 300, time: NOW - 54 },
+  { role: "tool", cua: true, name: "get_window_state", what: "Look at window Expenses", id: "t3", status: "done", ms: 500, time: NOW - 53 },
+  { role: "tool", cua: true, name: "click", what: "Click “Date”", id: "t4", status: "running", time: NOW - 50 },
+  { role: "_update", id: "t4", status: "unconfirmed", ms: 800 },
+  { role: "assistant", text: "Filled in, **not submitted yet**.", time: NOW - 10 },
+];
+
+function state() {
+  return {
+    now: NOW, agents, selected: "claude-1",
+    view: { pid: 1, window_id: 2, seq: 5, time: NOW, age: 0, bounds: { x: 0, y: 0, width: 800, height: 500 } },
+    cursor: { fx: 0.5, fy: 0.5, visible: true, color: "#7c5cff", clicks: [] },
+    control: { ns: "cua-driver", pid: 1, window_id: 2, held: held ? { state: held } : null, error: null },
+  };
+}
+
+function control(request: StubRequest) {
+  const action = JSON.parse(request.body ?? "{}").action;
+  held = action === "take" ? "person" : null;
+  return { body: { ok: true, error: null } };
+}
+
+function chat(request: StubRequest) {
+  const since = Number(new URL(request.url).searchParams.get("since"));
+  const reply = { agent: "claude-1", next: items.length, live: { phase: "tool", since: NOW - 1, label: "Click “Date”" }, live_sig: "x", now: NOW };
+  // Later asks are held open, as the backend holds them until something new happens.
+  return since === 0 ? { body: { ...reply, items } } : { body: { ...reply, items: [] }, delay: 8000 };
+}
+
+function setUp() {
+  return open("./App.tsx", {
+    width: 1200,
+    height: 800,
+    platform: "macos",
+    modules: { "fs/promises": { readFile: "testtoken\n" }, os: { homedir: "/Users/test" } },
+    network: {
+      [`GET ${BASE}api/state*`]: () => ({ body: state() }),
+      [`GET ${BASE}api/chat*`]: chat,
+      [`GET ${BASE}api/window*`]: { body: { window: WINDOW, error: null } },
+      [`GET ${BASE}api/front`]: { body: { pid: 1 } },
+      [`POST ${BASE}api/front`]: { body: { ok: true, error: null, window: WINDOW } },
+      [`POST ${BASE}api/control`]: control,
+      [`POST ${BASE}api/watch`]: { body: { ok: true, daemons: ["cua-driver-local"] } },
+    },
+  });
+}
+
+test("shows the agents and the conversation, with reads folded and updates applied", async () => {
+  const app = await setUp();
+  await app.waitFor("text:Fill in the train ticket expense form, don't submit yet");
+  const texts = app.texts();
+  expect(texts).toContain("Fill in expense report");
+  expect(texts).toContain("Tidy up Downloads");
+  expect(texts).toContain("Looked at 2 things");
+  expect(texts).toContain("Click “Date”");
+  expect(texts).toContain("Unconfirmed");
+  expect(texts).toContain("Thought for 4s");
+  expect(texts.some((t) => t.includes("not submitted yet"))).toBe(true);
+});
+
+test("watches the agent's window, takes it over and hands it back", async () => {
+  held = null;
+  const app = await setUp();
+  await app.waitFor("text:Claude is working in Expenses · “Expense report”");
+  await app.press("id:live-card >> text:Watch");
+  await app.waitFor("text:Watching Fill in expense report");
+  const front = app.requests().find((r) => r.method === "POST" && r.url.endsWith("api/front"));
+  expect(JSON.parse(front?.body ?? "{}")).toEqual({ pid: 1, window_id: 2 });
+  // The bar over the agent's window holds the same controls as the card.
+  expect(app.texts().filter((t) => t === "Take over").length).toBe(2);
+  await app.press("id:live-card >> text:Take over");
+  await app.waitFor("id:live-card >> text:Resume agent", { timeout: 5000 });
+  expect(app.texts().some((t) => t.startsWith("You have control of Expenses"))).toBe(true);
+  expect(app.texts()).toContain("You have control. Claude waits.");
+  await app.press("id:live-card >> text:Resume agent");
+  await app.waitFor("id:live-card >> text:Take over", { timeout: 5000 });
+  const actions = app.requests().filter((r) => r.url.endsWith("api/control")).map((r) => JSON.parse(r.body ?? "{}").action);
+  expect(actions).toEqual(["take", "release"]);
+  await app.press("text:Back");
+  await app.waitUntil(() => !app.texts().includes("Watching Fill in expense report"));
+  // While it lasted, the watch kept the agent's cursor in sight; Back let it go.
+  const leases = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("api/watch")).map((r) => JSON.parse(r.body ?? "{}"));
+  expect(leases[0]).toEqual({ pid: 1, window_id: 2, seconds: 3 });
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("api/watch") && JSON.parse(r.body ?? "{}").seconds === 0));
+});

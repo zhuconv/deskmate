@@ -1,0 +1,166 @@
+// A task the app starts, against dev/fake_acp_agent.mjs (a scripted ACP agent):
+//   AGENT_WATCH_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs nsh test test/tasks.test.tsx
+import { expect, open } from "nsh/test";
+import { BASE, givenBack, handedBack, has, NOW, setUp, WINDOW, withAgent } from "./fakeBackend";
+
+withAgent("sends a task, shows its thinking and steps, asks before a click, then the answer", async () => {
+  const app = await setUp();
+  await app.press("text:New task");
+  await app.type("id:composer", "Fill in the date on the expense form");
+  await app.submit("id:composer");
+  await app.waitFor("text:Needs your approval: Click text field “Date”", { timeout: 15000 });
+  const asking = app.texts();
+  expect(has(asking, "Fill in the date on the expense form")).toBe(true);
+  expect(has(asking, "Look at window")).toBe(true);
+  expect(has(asking, "Needs approval")).toBe(true);
+  await app.press("text:Allow");
+  await app.waitUntil(() => has(app.texts(), "not submitted yet"), { timeout: 15000 });
+  const done = app.texts();
+  expect(has(done, "Click text field “Date”")).toBe(true);
+  expect(has(done, "Unconfirmed")).toBe(true);
+  expect(has(done, "Thought for")).toBe(true);
+  expect(has(done, "Needs your approval")).toBe(false);
+  // The agent is done for now: the window it looked at goes back to the driver, which shrinks it to its old frame.
+  await app.waitUntil(() => givenBack(app).length === 1, { timeout: 5000 });
+  expect(givenBack(app)[0].pid).toBe(4242);
+  expect(givenBack(app)[0].window_id).toBe(7);
+  // The next turn borrows it again and gives it back again; mid-turn it stays with the agent.
+  await app.type("id:composer", "Fill in the amount too");
+  await app.submit("id:composer");
+  await app.waitFor("text:Needs your approval: Click text field “Date”", { timeout: 15000 });
+  expect(givenBack(app).length).toBe(1);
+  await app.press("text:Allow");
+  await app.waitUntil(() => givenBack(app).length === 2, { timeout: 15000 });
+  expect(handedBack(app).length).toBe(0);
+});
+
+withAgent("queues a message while the agent works, and stops a turn", async () => {
+  const app = await setUp();
+  await app.press("text:New task");
+  await app.type("id:composer", "Slowly fill in the expense form");
+  await app.submit("id:composer");
+  await app.waitFor("label:Stop", { timeout: 15000 });
+  await app.type("id:composer", "Tell me when it's done");
+  await app.submit("id:composer");
+  await app.waitFor("text:Queued until this turn ends", { timeout: 5000 });
+  await app.press("label:Stop");
+  await app.waitUntil(() => has(app.texts(), "Stopped"), { timeout: 15000 });
+  expect(has(app.texts(), "Queued until this turn ends")).toBe(false);
+  expect(app.shows("label:Stop")).toBe(false);
+});
+
+withAgent("says so when the agent exits mid-turn", async () => {
+  const app = await setUp();
+  await app.press("text:New task");
+  await app.type("id:composer", "exit");
+  await app.submit("id:composer");
+  await app.waitUntil(() => has(app.texts(), "exited"), { timeout: 15000 });
+  expect(has(app.texts(), "Failed")).toBe(true);
+  expect(has(app.texts(), "asked to exit")).toBe(true);
+});
+
+withAgent("takes the window over mid-turn, then a message hands it back", async () => {
+  const app = await setUp();
+  await app.press("text:New task");
+  await app.type("id:composer", "Slowly fill in the expense form");
+  await app.submit("id:composer");
+  await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });
+  await app.press("id:live-card >> text:Watch");
+  await app.waitFor("text:Watching Slowly fill in the expense form", { timeout: 5000 });
+  await app.press("id:live-card >> text:Take over");
+  await app.waitFor("id:live-card >> text:Resume agent", { timeout: 5000 });
+  expect(has(app.texts(), "You took over. Test agent waits until you press Resume agent.")).toBe(true);
+  expect(has(app.texts(), "Test agent · You have control")).toBe(true);
+  // The turn stops where it was, without a second "Stopped".
+  await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 15000 });
+  expect(has(app.texts(), "Stopped")).toBe(false);
+  // The person holds the window now: it stays the size it is, for what they do in it.
+  expect(givenBack(app).length).toBe(0);
+  await app.type("id:composer", "I filled in the date myself");
+  await app.submit("id:composer");
+  await app.waitFor("text:You handed the window back to Test agent.", { timeout: 5000 });
+  expect(has(app.texts(), "I filled in the date myself")).toBe(true);
+  // It works again: the fake agent asks before its click.
+  await app.waitFor("text:Needs your approval: Click text field “Date”", { timeout: 15000 });
+  expect(givenBack(app).length).toBe(0);
+  // Handing it back asked the driver to enlarge it again if the person moved or resized it.
+  expect(handedBack(app).length).toBe(1);
+  expect(handedBack(app)[0].window_id).toBe(7);
+  await app.press("text:Deny");
+  await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 15000 });
+  // Back with the agent, whose turn ended: now the window goes back.
+  await app.waitUntil(() => givenBack(app).length === 1, { timeout: 5000 });
+  // Stopped: the card and the bar say so, and the card only offers the window.
+  await app.waitFor("id:live-card >> text:Show window", { timeout: 5000 });
+  expect(has(app.texts(), "Test agent isn't working now. It last worked in Expenses.")).toBe(true);
+  expect(has(app.texts(), "Test agent isn't working now. This is the window it last used.")).toBe(true);
+  await app.press("text:Back");
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("api/watch") && JSON.parse(r.body ?? "{}").seconds === 0));
+});
+
+withAgent("lists the task once: not again under Terminal sessions, where the backend sees its agent too", async () => {
+  const agent = (id: string, label: string) =>
+    ({ id, label, color: "#34d399", agent: id.slice(0, id.indexOf("-")), busy: NOW - 5, tapped: false, ended: null, window: null });
+  const app = await open("../App.tsx", {
+    width: 1200,
+    height: 800,
+    platform: "macos",
+    modules: { "fs/promises": { readFile: "testtoken\n" } },
+    network: {
+      // The fake agent's conversation is "fake-session"; the backend names it "<agent>-<session id>".
+      [`GET ${BASE}api/state*`]: () => ({ body: { now: NOW, selected: null, view: null, cursor: null, control: null,
+        agents: [agent("test-fake-session", "Test · the task again"), agent("claude-elsewhere", "Claude · Tidy up Downloads"),
+          // The driver's own list has the session the fake agent named in its calls.
+          agent("feed-cua-driver-local-7", "cua-driver · expense-form")] } }),
+      [`GET ${BASE}api/chat*`]: { body: { agent: null, items: [], next: 0, live: null, live_sig: "", now: NOW }, delay: 8000 },
+      [`GET ${BASE}api/window*`]: { body: { window: WINDOW, error: null } },
+    },
+  });
+  await app.waitFor("text:Tidy up Downloads", { timeout: 5000 });
+  await app.press("text:New task");
+  await app.type("id:composer", "Fill in the date on the expense form");
+  await app.submit("id:composer");
+  await app.waitFor("text:Needs your approval: Click text field “Date”", { timeout: 15000 });
+  const texts = app.texts();
+  expect(has(texts, "Tidy up Downloads")).toBe(true);
+  expect(has(texts, "the task again")).toBe(false);
+  expect(has(texts, "cua-driver · expense-form")).toBe(false);
+  await app.press("text:Deny");
+});
+
+withAgent("shows the watch bar whenever the agent's window is in front, however it got there, and only then", async () => {
+  // The person brings windows forward themselves (Dock, Cmd-Tab, a click): the test moves the front window.
+  const front = { seq: 1, pid: 1, window_id: 1, bounds: null as unknown };
+  const app = await open("../App.tsx", {
+    width: 1200,
+    height: 800,
+    platform: "macos",
+    modules: { "fs/promises": { readFile: "testtoken\n" } },
+    network: {
+      [`GET ${BASE}api/state*`]: () => ({ body: { now: NOW, agents: [], selected: null, view: null, cursor: null, control: null } }),
+      [`GET ${BASE}api/chat*`]: { body: { agent: null, items: [], next: 0, live: null, live_sig: "", now: NOW }, delay: 8000 },
+      [`GET ${BASE}api/window*`]: { body: { window: WINDOW, error: null } },
+      [`GET ${BASE}api/front*`]: (request) => {
+        const after = Number(/after=(-?\d+)/.exec(request.url)?.[1] ?? -1);
+        return after === front.seq ? { body: { ...front }, delay: 500 } : { body: { ...front } };
+      },
+      [`POST ${BASE}api/watch`]: { body: { ok: true, daemons: [] } },
+    },
+  });
+  await app.press("text:New task");
+  await app.type("id:composer", "Slowly fill in the expense form");
+  await app.submit("id:composer");
+  await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });
+  expect(has(app.texts(), "Watching Slowly fill in the expense form")).toBe(false);
+  const leases = (seconds: number) =>
+    app.requests().filter((r) => r.url.endsWith("api/watch") && JSON.parse(r.body ?? "{}").seconds === seconds).length;
+
+  Object.assign(front, { seq: 2, pid: WINDOW.pid, window_id: WINDOW.window_id, bounds: WINDOW.bounds });
+  await app.waitFor("text:Watching Slowly fill in the expense form", { timeout: 5000 });
+  await app.waitUntil(() => leases(3) > 0, { timeout: 5000 });
+
+  Object.assign(front, { seq: 3, pid: 1, window_id: 1, bounds: null });
+  await app.waitUntil(() => !has(app.texts(), "Watching Slowly fill in the expense form"), { timeout: 5000 });
+  await app.waitUntil(() => leases(0) > 0, { timeout: 5000 });
+  await app.press("label:Stop");
+});

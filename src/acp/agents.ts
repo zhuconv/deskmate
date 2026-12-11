@@ -1,0 +1,277 @@
+// The agents the app can start, each speaking ACP on stdio, and what their sessions get.
+// For now these are the adapters zenius's installer put in ~/.zenius/agents (claude-agent-acp, codex-acp)
+// and agy's own `agy acp`; the DMG will carry or find its own.
+import { mkdir, readFile, writeFile } from "fs/promises";
+import { homedir } from "os";
+import { run, spawn } from "process";
+
+export type AgentKind = "claude" | "codex" | "agy" | "test";
+
+export const AGENT_LABELS: Record<AgentKind, string> = { claude: "Claude", codex: "Codex", agy: "agy", test: "Test agent" };
+
+export interface Launch {
+  command: string;
+  args: string[];
+}
+
+export interface McpServer {
+  name: string;
+  command: string;
+  args: string[];
+  env: { name: string; value: string }[];
+}
+
+const home = () => homedir();
+
+const supportDir = () => `${home()}/Library/Application Support/io.github.zhuconv.agentwatch`;
+
+/** Where the agents run and work: their process's folder and their sessions' cwd (one Claude project for all). */
+export const workDir = () => `${supportDir()}/agents`;
+
+export async function ensureWorkDir(): Promise<string> {
+  await mkdir(workDir(), { recursive: true });
+  return workDir();
+}
+const agentsDir = () => `${home()}/.zenius/agents`;
+export const nodePath = () => `${agentsDir()}/node`;
+
+// NSH starts a child with a cleared environment (PATH, HOME, the locale, and the names nsh.json grants).
+// Node then sets the agent's own variables and runs the adapter in the same process.
+const LAUNCHER = [
+  'const { pathToFileURL } = await import("node:url");',
+  "const [adapter, env] = process.argv.slice(1);",
+  "Object.assign(process.env, JSON.parse(env));",
+  "process.argv = [process.argv[0], adapter];",
+  "await import(pathToFileURL(adapter).href);",
+].join("\n");
+
+/** The agent's PATH: the app's cua-driver first (when there is one), then where the adapters and CLIs live. */
+function agentPath(shimDir: string | null): string {
+  const h = home();
+  return [...(shimDir ? [shimDir] : []), agentsDir(), "/opt/homebrew/opt/node@24/bin", `${h}/.local/bin`, "/opt/homebrew/bin",
+    "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":");
+}
+
+function throughNode(adapter: string, env: Record<string, string>): Launch {
+  return { command: nodePath(), args: ["--input-type=module", "-e", LAUNCHER, adapter, JSON.stringify(env)] };
+}
+
+/** How to start an agent of this kind; null when it can't run here. `shimDir` holds the app's `cua-driver`. */
+export function launchOf(kind: AgentKind, shimDir: string | null = null): Launch | null {
+  const adapters = `${agentsDir()}/node_modules/@agentclientprotocol`;
+  switch (kind) {
+    case "claude":
+      return throughNode(`${adapters}/claude-agent-acp/dist/index.js`, {
+        PATH: agentPath(shimDir),
+        CLAUDE_CODE_EXECUTABLE: `${home()}/.local/bin/claude`,
+        // Thinking comes as summaries with words; without this recent models send thinking with none.
+        CLAUDE_CODE_THINKING_DISPLAY: "summarized",
+        // MCP calls stay in the turn: a message sent meanwhile interrupts the call instead of backgrounding it.
+        CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: "0",
+      });
+    case "codex":
+      return throughNode(`${adapters}/codex-acp/dist/index.js`, {
+        PATH: agentPath(shimDir),
+        CODEX_PATH: "/opt/homebrew/bin/codex",
+        // Without this codex-acp drops a session's MCP server whose name the user's config.toml already uses,
+        // and Codex would keep the cua-driver it names there.
+        DISABLE_MCP_CONFIG_FILTERING: "true",
+      });
+    case "agy":
+      return { command: `${home()}/.local/bin/agy`, args: ["acp"] };
+    case "test": {
+      const script = process.env.AGENT_WATCH_FAKE_AGENT;
+      return script ? { command: nodePath(), args: [script] } : null;
+    }
+  }
+}
+
+/** The kinds to offer in the picker, the test agent only when a test asks for it. */
+export function offeredKinds(): AgentKind[] {
+  const kinds: AgentKind[] = ["claude", "codex", "agy"];
+  return process.env.AGENT_WATCH_FAKE_AGENT ? ["test", ...kinds] : kinds;
+}
+
+/** Our cua-driver build (the zhuconv/cua fork: cursor feed, takeover, a watched window's cursor kept in sight, no
+ * virtual displays), installed by the fork's install-local.sh as CuaDriverLocal.app. Its daemon runs inside that
+ * app, so macOS asks for and keeps its permissions under "Cua Driver Local", not under a terminal. */
+export const LOCAL_DRIVER = "/Applications/CuaDriverLocal.app/Contents/MacOS/cua-driver-local";
+const DRIVER_ENV = [
+  { name: "DO_NOT_TRACK", value: "1" },
+  { name: "CUA_DRIVER_RS_TELEMETRY_ENABLED", value: "false" },
+];
+
+let localCheck: { at: number; ready: boolean } | null = null;
+
+/** Whether CuaDriverLocal.app is installed with Accessibility and Screen Recording on (asked at most once a minute). */
+async function localDriverReady(): Promise<boolean> {
+  if (localCheck && Date.now() - localCheck.at < 60_000) return localCheck.ready;
+  let ready = false;
+  try {
+    // No stat() first: the app may run the driver but not read /Applications, so a stat always failed and the
+    // tasks silently kept the agent's stock driver (12-09). A driver that isn't installed fails to run instead.
+    const out = await run(LOCAL_DRIVER, ["permissions", "status", "--json"], { timeoutMs: 15_000 });
+    const status = JSON.parse(out.stdout) as { accessibility?: unknown; screen_recording?: unknown };
+    ready = status.accessibility === true && status.screen_recording === true;
+  } catch {
+    ready = false;
+  }
+  localCheck = { at: Date.now(), ready };
+  return ready;
+}
+
+/** Our cua-driver for the app's tasks, or null to leave the agent the cua-driver it has: when CuaDriverLocal.app
+ * isn't installed, still lacks a permission, or AGENT_WATCH_PATCHED_DRIVER=0 says not to. Without a flag, `mcp`
+ * proxies to the app's daemon and starts it inside the app when it isn't running. */
+export async function patchedDriver(): Promise<McpServer | null> {
+  if (process.env.AGENT_WATCH_PATCHED_DRIVER === "0" || !(await localDriverReady())) return null;
+  const env = process.env.AGENT_WATCH_KEEP_VISIBLE === "0" ? DRIVER_ENV : [...DRIVER_ENV, KEEP_VISIBLE];
+  return { name: "cua-driver", command: LOCAL_DRIVER, args: ["mcp"], env };
+}
+
+/** Asks our driver to enlarge each window the agent reads to fill its display (below the menu bar) and to put it
+ * back afterwards. macOS judges a window fully covered only when the windows in front hide all of it, and it treats
+ * their rounded corners as see-through, so a full-size window behind the person's windows still counts as seen and
+ * its app keeps drawing (a Tauri app like Anarlog stops otherwise). AGENT_WATCH_KEEP_VISIBLE=0 turns it off. */
+const KEEP_VISIBLE = { name: "CUA_DRIVER_KEEP_VISIBLE", value: "fill" };
+
+/** Tools Claude may not use in the app's tasks. cua-driver's agent_display adds a display macOS treats as a
+ * real one: the person's Dock, menu bar and shortcuts can move onto it, out of sight (12-09, the Anarlog
+ * test). A call from inside run_script still gets through: only the driver's own config stops that. */
+export const CLAUDE_DISALLOWED = ["mcp__cua-driver__agent_display", "Bash(cua-driver call agent_display:*)"];
+
+/** Claude's own setup in the app's tasks, beside our driver, as cua-driver-bench sets up its agent
+ * (libs/cua-driver-bench RUNNER.md): of its built-in tools only Skill, Read (the cua-driver skill's files only, see
+ * ensureClaudeWorkspace) and ToolSearch, which loads the driver's tools (they're deferred); of the settings only the
+ * work folder's, which hold that skill and the Read rule; no CLAUDE.md and no auto memory. None of the person's own
+ * Claude Code setup: their CLAUDE.md, skills, plugins and hooks are for their own sessions, and with them the agent
+ * thinks some ten times longer (12-10: the Anarlog task took 551-571 s with them, 27-57 s without). The adapter
+ * still starts the session in their permission mode: it reads that itself. No follow-up prompt suggestions: each
+ * costs a model call after the turn, and the app shows none. */
+const CLAUDE_SETUP = {
+  tools: ["Skill", "Read", "ToolSearch"],
+  settingSources: ["project"],
+  promptSuggestions: false,
+  env: { CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
+};
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+  "November", "December"];
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** The system prompt of Claude's sessions in the app, in place of Claude Code's own (which is about coding): what
+ * the agent is, how the person and the app share the Mac with it, and cua-driver-bench's advice to batch a task's
+ * actions into one run_script (claude_arms.RUN_SCRIPT_ADDENDUM). */
+export function claudeSystemPrompt(now = new Date()): string {
+  const today = `${DAYS[now.getDay()]}, ${MONTHS[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`;
+  return [
+    "You are a computer-use agent. You work on the user's Mac through the cua-driver tools, in the background, while "
+      + `the user goes on using the same Mac. Today is ${today}.`,
+    "- Operate only the apps the task names. Stay in the background: don't bring windows to the front, take over the "
+      + "mouse or keyboard, or move or resize windows unless the task asks for it.",
+    "- The user can watch the window you work in, take it over and hand it back. While you work, the app enlarges each "
+      + "window you read so it keeps drawing behind the user's windows, and puts it back when you finish. A window that "
+      + "comes to the front or changes size while you work is the user or the app: look again and carry on.",
+    "- Apps are as the user or an earlier task left them: a list may be scrolled partway down, a view filtered, "
+      + "another item open. Before you rely on what comes first or newest, check where you are, for example by "
+      + "scrolling the list to its top. If you scrolled or switched views only to look, put them back when you finish.",
+    "- For any task with more than one or two actions, write ONE run_script call: a JavaScript async function body that "
+      + "uses `cua.getApp(\"<App>\")` and app.click/typeText/setValue/pressKey/scroll with {role, name} targets, "
+      + "app.waitFor({text}) between screens, and `return`s what you need to check the result. Use loops and if/else "
+      + "instead of separate calls. A failed call throws with the script line and the nearest elements; fix the script "
+      + "and run it again from the step that failed. Use run_steps or single tools only for one-off actions. Pass "
+      + "\"timeout_ms\": 120000 on every run_script call.",
+    "- When you finish, say what you did and what you found. If you can't go on without the user, stop and ask them.",
+  ].join("\n");
+}
+
+/** Where our driver's install keeps the skill pack of the build it installed (the fork's install-local.sh). */
+const driverSkill = () => `${home()}/.cua-driver-local/packages/current/Skills/cua-driver`;
+
+/** A PreToolUse hook for Read: it may open the work folder's skills only, as cua-driver-bench's agent may read
+ * only its skill folder (there a permission mode that refuses whatever isn't allowed does it; ours asks the
+ * classifier instead, so the hook says no first). */
+const READ_SKILLS_ONLY = `// Agent Watch: Read opens only the files of the skills in the work folder.
+import { realpathSync } from "node:fs";
+import { resolve, sep } from "node:path";
+let raw = "";
+for await (const chunk of process.stdin) raw += chunk;
+const input = JSON.parse(raw || "{}");
+const cwd = input.cwd || process.cwd();
+const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+const skills = real(resolve(cwd, ".claude/skills"));
+const asked = real(resolve(cwd, String(input.tool_input?.file_path ?? "")));
+if (asked !== skills && !asked.startsWith(skills + sep)) {
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
+    permissionDecisionReason: "In Agent Watch tasks, Read opens only the cua-driver skill's files (.claude/skills/)." } }));
+}
+`;
+
+const COPY_SKILL = [
+  'const fs = require("fs");',
+  "const [from, to] = process.argv.slice(1);",
+  "if (fs.existsSync(from)) {",
+  "  fs.rmSync(to, { recursive: true, force: true });",
+  "  fs.cpSync(from, to, { recursive: true, dereference: true });",
+  "}",
+].join("\n");
+
+/** The work folder's Claude setup: the skill pack of our driver's build (copied afresh, so it follows the driver),
+ * and the settings that hold the Read hook. Without the driver's skill pack the agent works without the skill. */
+async function ensureClaudeWorkspace(cwd: string) {
+  const dir = `${cwd}/.claude`;
+  await mkdir(`${dir}/hooks`, { recursive: true });
+  await mkdir(`${dir}/skills`, { recursive: true });
+  const hook = `${dir}/hooks/read-skills-only.mjs`;
+  await writeFile(hook, READ_SKILLS_ONLY);
+  const settings = { hooks: { PreToolUse: [{ matcher: "Read", hooks: [{ type: "command", command: `"${nodePath()}" "${hook}"` }] }] } };
+  await writeFile(`${dir}/settings.json`, `${JSON.stringify(settings, null, 2)}\n`);
+  await run(nodePath(), ["-e", COPY_SKILL, driverSkill(), `${dir}/skills/cua-driver`], { timeoutMs: 15_000 }).catch(() => null);
+}
+
+/** What session/new takes for this kind: where it works, its MCP servers, and Claude's own options. */
+export async function sessionParams(kind: AgentKind, cwd: string): Promise<Record<string, unknown>> {
+  const driver = kind === "claude" || kind === "codex" ? await patchedDriver() : null;
+  const claude = { disallowedTools: CLAUDE_DISALLOWED };
+  // Without the patched daemon the agent keeps its own config, with the cua-driver it names.
+  if (!driver) return kind === "claude" ? { cwd, mcpServers: [], _meta: { claudeCode: { options: claude } } } : { cwd, mcpServers: [] };
+  // Claude: the patched driver is the session's only MCP server. Codex: it takes the place of the
+  // config.toml entry of the same name, for this session only.
+  if (kind === "codex") return { cwd, mcpServers: [driver] };
+  await ensureClaudeWorkspace(cwd);
+  return {
+    cwd,
+    mcpServers: [driver],
+    systemPrompt: { mode: "override", content: [{ type: "text", text: claudeSystemPrompt() }] },
+    _meta: { claudeCode: { options: { ...claude, ...CLAUDE_SETUP, strictMcpConfig: true } } },
+  };
+}
+
+/** A `cua-driver` for the agents' PATH that runs our driver, so an agent that follows the cua-driver skill's
+ * shell route (`cua-driver call …`) reaches the same daemon as its MCP calls. Returns its folder, or null when
+ * the tasks don't get our driver (the agents keep the cua-driver they have). */
+export async function ensureDriverShim(): Promise<string | null> {
+  if (!(await patchedDriver())) return null;
+  const dir = `${supportDir()}/bin`;
+  const path = `${dir}/cua-driver`;
+  const script = [
+    "#!/bin/sh",
+    "# Agent Watch: the cua-driver its agents call, sent to the driver the app gives their tasks.",
+    `exec '${LOCAL_DRIVER}' "$@"`,
+    "",
+  ].join("\n");
+  await mkdir(dir, { recursive: true });
+  let current = "";
+  try {
+    current = await readFile(path, "utf8");
+  } catch {
+    // not written yet
+  }
+  if (current !== script) await writeFile(path, script);
+  // NSH's fs has no chmod: the system's does it.
+  const ok = await new Promise<boolean>((resolve) => {
+    const child = spawn("/bin/chmod", ["755", path], { cwd: dir, stdin: "null" });
+    child.on("exit", (result) => resolve(result.code === 0));
+  });
+  return ok ? dir : null;
+}

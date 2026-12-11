@@ -1,0 +1,289 @@
+// The app's state. Signals stay private; screens read and change them through these functions.
+import { batch, computed, signal } from "nsh";
+import * as api from "./api";
+import { closeTasks, findTask, startTask, taskList, type Task } from "./tasks";
+import type { AgentKind } from "./acp/agents";
+import type { AgentWindow } from "./acp/updates";
+import { endWatch, type AgentAt } from "./watch";
+
+/** What the main column shows: a task the app started, a session the server reads (null: its pick), or a new task. */
+export type Selection = { kind: "server"; id: string | null } | { kind: "task"; id: string } | { kind: "new" };
+
+export type Row =
+  | { key: string; kind: "user" | "assistant" | "note" | "thinking" | "tool"; item: api.Item }
+  | { key: string; kind: "group"; items: api.Item[] }
+  | { key: string; kind: "live"; since: number; label?: string | null };
+
+const agents = signal<api.Agent[]>([]);
+const selection = signal<Selection>({ kind: "server", id: null });
+/** The server's session the person picked; null lets the server pick the busiest. */
+const pinned = () => {
+  const s = selection();
+  return s.kind === "server" ? s.id : null;
+};
+const shown = signal<string | null>(null);
+const items = signal<api.Item[]>([]);
+const live = signal<api.Live | null>(null);
+const note = signal<string | null>(null);
+const problem = signal<string | null>(null);
+const control = signal<api.Control | null>(null);
+const skew = signal(0);
+const open = signal<Record<string, boolean>>({});
+const clock = signal(Date.now() / 1000);
+
+/** The backend's sessions, less the tasks this app started: the backend sees their agents use cua-driver too
+ * and lists them as `<agent>-<session id>`, which would show each task a second time under Terminal sessions. */
+export const agentList = computed(() => {
+  const own = new Set(taskList().map((t) => `${t.kind}-${t.agentSession()}`));
+  // The driver lists the session a task's agent named too ("cua-driver · <label>"): that is the task again.
+  // A hot update keeps the tasks made before it, which have no driverSessions.
+  const ownDriver = new Set(taskList().flatMap((t) => (t.driverSessions?.() ?? []).map((label) => `cua-driver · ${label}`)));
+  return agents().filter((a) => !own.has(a.id) && !(a.id.startsWith("feed-") && ownDriver.has(a.label)));
+});
+export const currentSelection = () => selection();
+/** The task on show, when it is one the app started. */
+export const shownTask = computed<Task | null>(() => {
+  const s = selection();
+  return s.kind === "task" ? findTask(s.id) : null;
+});
+export const choosingNew = () => selection().kind === "new";
+/** The server's session on show, when that's what is shown. */
+export const shownAgent = () => (selection().kind === "server" ? shown() : null);
+export const currentAgent = () => (selection().kind === "server" ? agents().find((a) => a.id === shown()) ?? null : null);
+const activeItems = () => {
+  const task = shownTask();
+  return task ? task.items() : choosingNew() ? [] : items();
+};
+export const liveState = () => {
+  const task = shownTask();
+  return task ? task.live() : choosingNew() ? null : live();
+};
+export const chatNote = () => note();
+export const backendProblem = () => problem();
+export const currentControl = () => control();
+/** Local clock minus the backend's, in seconds. */
+export const clockSkew = () => skew();
+/** Seconds on this Mac's clock, ticking four times a second. */
+export const localNow = () => clock();
+/** Seconds on the backend's clock, ticking four times a second. */
+export const serverNow = () => clock() - skew();
+/** The clock the shown rows' times are on: the server's for its sessions, this Mac's for tasks. */
+export const rowNow = () => (selection().kind === "server" ? serverNow() : clock());
+export const isOpen = (key: string) => !!open()[key];
+export const toggleOpen = (key: string) => open.update((o) => ({ ...o, [key]: !o[key] }));
+
+/** The task or session on show, as Watch names it: "task:<id>" or "server:<id>". */
+export const shownKey = (): string | null => {
+  const s = selection();
+  if (s.kind === "task") return `task:${s.id}`;
+  const id = shown();
+  return s.kind === "server" && id ? `server:${id}` : null;
+};
+
+/** The window the agent of `key` works in now. */
+export function windowOfKey(key: string): AgentWindow | null {
+  const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+  if (kind === "task") return findTask(id)?.window() ?? null;
+  const w = agents().find((a) => a.id === id)?.window;
+  return w ? { pid: w.pid, windowId: w.window_id } : null;
+}
+
+/** The person holds the window of the server's session on show (through the patched driver). */
+export const serverHeld = () => control()?.held?.state === "person";
+
+/** The windows agents work in, for the watch bar: the tasks this app started, then the backend's sessions. An
+ * agent uses its window while it works there or waits for the person who holds it. */
+export function agentWindows(): AgentAt[] {
+  const out: AgentAt[] = [];
+  for (const t of taskList()) {
+    const w = t.window();
+    const state = t.state();
+    if (w) out.push({ key: `task:${t.id}`, ...w,
+      working: t.held() || state === "starting" || state === "working" || state === "asking" });
+  }
+  const now = serverNow();
+  for (const a of agentList()) {
+    if (!a.window || a.ended) continue;
+    const onShow = shownAgent() === a.id;
+    out.push({ key: `server:${a.id}`, pid: a.window.pid, windowId: a.window.window_id,
+      working: onShow ? !!liveState() || serverHeld() : !!a.busy && now - a.busy < 60 });
+  }
+  return out;
+}
+
+export function pickAgent(id: string) {
+  if (pinned() === id && shown() === id) return;
+  selection.set({ kind: "server", id });
+  restartChat();
+}
+
+export function pickTask(id: string) {
+  selection.set({ kind: "task", id });
+}
+
+export function pickNew() {
+  selection.set({ kind: "new" });
+}
+
+/** Starts a task with this agent and shows it. */
+export function newTask(kind: AgentKind, text: string) {
+  const task = startTask(kind, text);
+  selection.set({ kind: "task", id: task.id });
+}
+
+// Reads (looking at a window, listing windows, reading files) fold into one row; actions stay one per row.
+const LOOKS = new Set([
+  "get_window_state", "list_windows", "list_apps", "get_accessibility_tree", "get_desktop_state", "get_browser_state",
+  "get_screen_size", "get_cursor_position", "check_permissions", "get_agent_cursor_state", "zoom", "get_session",
+  "Read", "Grep", "Glob", "LS", "ToolSearch", "WebSearch", "WebFetch", "view_file", "list_dir", "grep_search", "find_by_name",
+]);
+
+function buildRows(list: readonly api.Item[], now: api.Live | null): Row[] {
+  const rows: Row[] = [];
+  let run: { start: number; items: api.Item[] } | null = null;
+  const flush = () => {
+    if (!run) return;
+    if (run.items.length >= 2) rows.push({ key: `g${run.start}`, kind: "group", items: run.items });
+    else rows.push({ key: `i${run.start}`, kind: "tool", item: run.items[0] });
+    run = null;
+  };
+  list.forEach((item, index) => {
+    if (item.role === "_update") return;
+    if (item.role === "tool" && LOOKS.has(item.name ?? "")) {
+      if (!run) run = { start: index, items: [] };
+      run.items.push(item);
+      return;
+    }
+    flush();
+    rows.push({ key: `i${index}`, kind: item.role as "user", item });
+  });
+  flush();
+  // A wait with nothing to show yet; a thought being written shows as its own row.
+  const last = list[list.length - 1];
+  if (now?.phase === "think" && !(last?.role === "thinking" && last.open)) {
+    rows.push({ key: "live", kind: "live", since: now.since ?? Date.now() / 1000, label: now.label });
+  }
+  return rows;
+}
+
+export const rows = computed(() => buildRows(activeItems(), liveState()));
+
+// ---- the conversation: one request held open at a time ----
+let chatRun = 0;
+let chatAbort: AbortController | null = null;
+
+function restartChat() {
+  chatRun += 1;
+  chatAbort?.abort();
+  batch(() => {
+    items.set([]);
+    live.set(null);
+    note.set(null);
+    open.set({});
+  });
+  void followChat(chatRun);
+}
+
+async function followChat(run: number) {
+  let since = 0;
+  let sig = "";
+  let agent: string | null = null;
+  let list: api.Item[] = [];
+  const at = new Map<string, number>();
+  while (run === chatRun) {
+    const abort = new AbortController();
+    chatAbort = abort;
+    try {
+      const chat = await api.fetchChat(pinned(), since, sig, abort.signal);
+      if (run !== chatRun) return;
+      if (chat.agent !== agent) {
+        // The backend shows another agent (the person picked one, or the busiest one changed).
+        const first = since === 0;
+        agent = chat.agent;
+        list = [];
+        at.clear();
+        if (!first) {
+          since = 0;
+          sig = "";
+          continue;
+        }
+      }
+      for (const item of chat.items) {
+        if (item.role === "_update") {
+          const index = item.id ? at.get(item.id) : undefined;
+          if (index !== undefined) {
+            const { role: _role, ...change } = item;
+            list[index] = { ...list[index], ...change };
+          }
+        } else {
+          if (item.id) at.set(item.id, list.length);
+          list.push(item);
+        }
+      }
+      batch(() => {
+        problem.set(null);
+        shown.set(chat.agent);
+        items.set(list.slice());
+        live.set(chat.live);
+        note.set(chat.note ?? null);
+        skew.set(Date.now() / 1000 - chat.now);
+      });
+      since = chat.next;
+      sig = chat.live_sig;
+    } catch (error) {
+      if (run !== chatRun) return;
+      problem.set(api.describe(error));
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  }
+}
+
+// ---- the agent list and who holds the window ----
+let stateBusy = false;
+
+async function pollState() {
+  if (stateBusy) return;
+  stateBusy = true;
+  try {
+    const state = await api.fetchState(pinned());
+    batch(() => {
+      problem.set(null);
+      agents.set(state.agents);
+      control.set(state.control);
+      skew.set(Date.now() / 1000 - state.now);
+    });
+  } catch (error) {
+    problem.set(api.describe(error));
+  }
+  stateBusy = false;
+}
+
+const ACTION_WORDS: Record<api.ControlAction, string> = { take: "take over", continue: "let it continue", release: "hand back" };
+
+export async function takeOver(action: api.ControlAction) {
+  const target = control();
+  if (!target) return;
+  try {
+    const result = await api.sendControl(target, action);
+    if (!result.ok) problem.set(result.error ? `Couldn't ${ACTION_WORDS[action]}: ${result.error}` : null);
+    void pollState();
+  } catch (error) {
+    problem.set(api.describe(error));
+  }
+}
+
+/** Starts following the backend; returns a function that stops it. */
+export function startFollowing(): () => void {
+  restartChat();
+  void pollState();
+  const state = setInterval(() => void pollState(), 1500);
+  const tick = setInterval(() => clock.set(Date.now() / 1000), 250);
+  return () => {
+    clearInterval(state);
+    clearInterval(tick);
+    chatRun += 1;
+    chatAbort?.abort();
+    endWatch();
+    closeTasks();
+  };
+}

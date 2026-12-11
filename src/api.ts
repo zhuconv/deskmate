@@ -1,0 +1,188 @@
+// The backend: today the agent-watch server (~/.local/share/agent-watch/server.py), on 127.0.0.1
+// under a random token that only this user can read.
+import { readFile } from "fs/promises";
+import { homedir } from "os";
+
+export interface Agent {
+  id: string;
+  label: string;
+  color: string;
+  agent?: string | null;
+  busy?: number | null;
+  tapped?: boolean;
+  ended?: number | boolean | null;
+  /** The window its latest cua-driver call acted on. */
+  window?: { pid: number; window_id: number } | null;
+}
+
+export interface Bounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** A window as cua-driver lists it. */
+export interface WindowInfo {
+  pid: number;
+  window_id: number;
+  /** The app's name, and the window's title ("" when it has none). */
+  app: string;
+  title: string;
+  bounds?: Bounds | null;
+  on_screen?: boolean;
+}
+
+export interface Control {
+  ns: string;
+  pid: number;
+  window_id: number;
+  held?: { state: string } | null;
+  error?: string | null;
+}
+
+export interface State {
+  now: number;
+  agents: Agent[];
+  selected: string | null;
+  control: Control | null;
+  error?: string | null;
+  session?: string | null;
+}
+
+export type StepStatus = "running" | "done" | "unconfirmed" | "noop" | "failed" | "stopped";
+
+export interface Item {
+  role: "user" | "assistant" | "thinking" | "tool" | "note" | "_update";
+  id?: string;
+  text?: string;
+  title?: string;
+  time?: number | null;
+  ms?: number | null;
+  cua?: boolean;
+  name?: string;
+  what?: string;
+  tip?: string;
+  status?: StepStatus;
+  detail?: string;
+  /** A thought still being written (tasks the app started). */
+  open?: boolean;
+  /** The tool's full name as the agent called it (tasks the app started). */
+  tool?: string;
+}
+
+export interface Live {
+  phase: "think" | "tool" | "write";
+  since?: number | null;
+  label?: string | null;
+}
+
+export interface Chat {
+  agent: string | null;
+  items: Item[];
+  next: number;
+  skipped?: number;
+  note?: string | null;
+  live: Live | null;
+  live_sig: string;
+  now: number;
+}
+
+let base: Promise<string> | null = null;
+
+function root(): Promise<string> {
+  if (!base) {
+    const made = (async () => {
+      const token = (await readFile(`${homedir()}/Library/Caches/agent-watch/token`, "utf8")).trim();
+      const port = Number(process.env.AGENT_WATCH_PORT) || 47811;
+      return `http://127.0.0.1:${port}/${token}/`;
+    })();
+    made.catch(() => {
+      if (base === made) base = null;
+    });
+    base = made;
+  }
+  return base;
+}
+
+async function get(path: string, signal?: AbortSignal): Promise<Response> {
+  const response = await fetch((await root()) + path, { signal });
+  if (!response.ok) throw new Error(`The backend answered HTTP ${response.status}`);
+  return response;
+}
+
+export async function fetchState(agent: string | null, signal?: AbortSignal): Promise<State> {
+  return (await get("api/state" + (agent ? "?agent=" + encodeURIComponent(agent) : ""), signal)).json() as Promise<State>;
+}
+
+/** Held by the backend until something new happens (up to 8 s), when `since` is past the start. */
+export async function fetchChat(agent: string | null, since: number, live: string, signal?: AbortSignal): Promise<Chat> {
+  const query = `api/chat?since=${since}&wait=1&live=${encodeURIComponent(live)}` +
+    (agent ? "&agent=" + encodeURIComponent(agent) : "");
+  return (await get(query, signal)).json() as Promise<Chat>;
+}
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const response = await fetch((await root()) + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`The backend answered HTTP ${response.status}`);
+  return response.json() as Promise<T>;
+}
+
+/** The person takes the window over, lets a paused agent go on, or hands the window back. */
+export type ControlAction = "take" | "continue" | "release";
+
+export function sendControl(target: Control, action: ControlAction): Promise<{ ok: boolean; error?: string | null }> {
+  return post("api/control", { ns: target.ns, pid: target.pid, window_id: target.window_id, action });
+}
+
+/** Watch: the window comes to the front of the person's screen, as if they had clicked it. */
+export function bringToFront(pid: number, windowId: number): Promise<{ ok: boolean; error?: string | null; window?: WindowInfo | null }> {
+  return post("api/front", { pid, window_id: windowId });
+}
+
+/** Keeps the agent cursors above a window in sight for `seconds` while the person watches it (0 ends it).
+ * Only a patched driver's daemon does this; on others the cursor fades between actions as usual. */
+export function watchWindow(pid: number, windowId: number, seconds: number): Promise<{ ok: boolean; daemons?: string[]; error?: string }> {
+  return post("api/watch", { pid, window_id: windowId, seconds });
+}
+
+/** The agent's turn is over: our driver puts the window back where it was if it enlarged it for the agent
+ * (`returned` says what happened; null when it hadn't). With `onlyIfMoved`, the person hands the window back
+ * after Take over instead: it stays enlarged unless they moved or resized it, and then the agent's next look
+ * enlarges it again from where they left it. */
+export function returnWindow(pid: number, windowId: number, onlyIfMoved = false):
+  Promise<{ ok: boolean; returned?: (string | null)[]; error?: string }> {
+  return post("api/return-window", onlyIfMoved ? { pid, window_id: windowId, only_if_moved: true } : { pid, window_id: windowId });
+}
+
+/** The window in front of the person; `seq` counts its changes. */
+export interface FrontWindow {
+  seq: number;
+  pid: number | null;
+  window_id: number | null;
+  bounds: Bounds | null;
+}
+
+/** The window in front of the person: at once when it differs from `after` (a `seq`; -1 for now), else held by
+ * the backend until it changes, for up to 8 s. */
+export async function frontWindow(after: number, signal?: AbortSignal): Promise<FrontWindow> {
+  return (await get(`api/front?after=${after}&wait=8`, signal)).json() as Promise<FrontWindow>;
+}
+
+/** One window's app, title and frame; `window` is null once it closed. */
+export async function windowInfo(pid: number, windowId: number, signal?: AbortSignal): Promise<{ window: WindowInfo | null; error?: string | null }> {
+  return (await get(`api/window?pid=${pid}&window_id=${windowId}`, signal)).json() as Promise<{ window: WindowInfo | null; error?: string | null }>;
+}
+
+/** What to tell the person when the backend can't be reached. */
+export function describe(error: unknown): string {
+  const code = (error as { code?: string } | null)?.code;
+  if (code === "ENOENT") return "The backend hasn't run yet. Start it once from Raycast.";
+  if (code === "ERR_ACCESS_DENIED") return "This app isn't allowed to reach the backend";
+  const message = error instanceof Error ? error.message : String(error);
+  return /refused|connect/i.test(message) ? "The backend isn't running. Start it from Raycast." : `Can't reach the backend: ${message}`;
+}

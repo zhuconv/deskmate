@@ -1,0 +1,61 @@
+{
+  "name": "Agent Watch",
+  "id": "io.github.zhuconv.agentwatch",
+  "version": "0.1.0",
+  "build": 1,
+  "icon": {
+    "macos": "assets/icon-macos.png"
+  },
+  "appearance": "system",
+  "window": {
+    "title": "Agent Watch"
+  },
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "127.0.0.1"
+      ]
+    },
+    "fs": {
+      "read": [
+        "${homeDir}/Library/Caches/agent-watch",
+        "${homeDir}/Library/Caches/cua-driver-local"
+      ],
+      "write": [
+        "${homeDir}/Library/Application Support/io.github.zhuconv.agentwatch"
+      ]
+    },
+    "homeDir": true,
+    "process": {
+      "execute": [
+        "/Users/zhuconv/.zenius/agents/node",
+        "/Users/zhuconv/.local/bin/agy",
+        "/bin/chmod",
+        "/Applications/CuaDriverLocal.app/Contents/MacOS/cua-driver-local"
+      ],
+      "env": [
+        "AGENT_WATCH_PORT",
+        "AGENT_WATCH_FAKE_AGENT",
+        "AGENT_WATCH_PATCHED_DRIVER",
+        "AGENT_WATCH_E2E",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TZ",
+        "__CF_USER_TEXT_ENCODING",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY",
+        "ALL_PROXY",
+        "https_proxy",
+        "http_proxy",
+        "no_proxy",
+        "all_proxy",
+        "NODE_EXTRA_CA_CERTS",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR"
+      ]
+    },
+    "windows": true
+  }
+}
