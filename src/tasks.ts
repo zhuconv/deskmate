@@ -1,7 +1,7 @@
 // Tasks the app started: one ACP agent process each, its conversation, and what it waits on.
 import { batch, signal } from "nsh";
 import { homedir } from "os";
-import { returnWindow, type Item, type Live } from "./api";
+import { agentDone, returnWindow, sendControl, type DriverAgent, type Item, type Live } from "./api";
 import { AcpConnection, RpcError } from "./acp/connection";
 import { AGENT_LABELS, ensureDriverShim, ensureWorkDir, launchOf, sessionParams, type AgentKind } from "./acp/agents";
 import {
@@ -32,7 +32,7 @@ const FLUSH_MS = 40;
 
 /** What the agent hears when the person hands the window back (the chat shows a note instead). */
 const HAND_BACK = "[Agent Watch] I took over the window you were using and now hand it back to you. It may have changed "
-  + "while I had it: look at it again before you act, then carry on with the task.";
+  + "while I had it: call claim_control once, look at it again before you act, then carry on with the task.";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -49,6 +49,9 @@ export class Task {
   readonly activeAt = signal(Date.now() / 1000);
   /** The window the agent works in (its latest cua-driver call's). */
   readonly window = signal<AgentWindow | null>(null);
+  /** This task's tag on its agent's driver connection: the patched driver reports where the agent works under it,
+   * and ends its turn there by it. Tasks from before a hot update have none. */
+  readonly tag = `agentwatch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   /** The cua-driver sessions its agent named: the backend lists them under Terminal sessions as well. */
   readonly driverSessions = signal<string[]>([]);
   /** The person took the window over: the agent waits for Resume agent. */
@@ -77,6 +80,8 @@ export class Task {
   private modelChange: Promise<void> | null = null;
   /** Resume telling our driver about the windows the person handed back: the next message waits for it. */
   private handBack: Promise<void> | null = null;
+  /** The driver's hold of the window for the person, on its way since Take over. */
+  private holding: Promise<void> | null = null;
 
   constructor(readonly id: string, readonly kind: AgentKind) {}
 
@@ -136,6 +141,10 @@ export class Task {
     const state = this.state();
     if (this.held() || state === "failed" || state === "ended") return;
     this.held.set(true);
+    // The driver holds the window for the person too: a call already on its way is refused instead of acting, and
+    // their own presses there don't ask again whether they are taking over.
+    const w = this.window();
+    if (w) this.holding = sendControl({ pid: w.pid, window_id: w.windowId }, "take").then(() => {}, () => {});
     addNote(this.convo, `You took over. ${this.agentName} waits until you press Resume agent.`, Date.now());
     if (this.working && this.conn && this.sessionId) {
       this.stoppedByTakeOver = true;
@@ -206,7 +215,7 @@ export class Task {
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: { name: "agent-watch", title: "Agent Watch", version: "0.1.0" },
     }, 30_000);
-    const params = await sessionParams(this.kind, cwd);
+    const params = await sessionParams(this.kind, cwd, this.tag ?? null);
     const session = await conn.request<{ sessionId: string; configOptions?: ConfigOption[] }>("session/new", params, 60_000);
     this.sessionId = session.sessionId;
     this.agentSession.set(session.sessionId);
@@ -337,9 +346,35 @@ export class Task {
     if (!quiet && !this.held()) this.returnWindows();
   }
 
+  /** The agent is gone while the person holds its window: the driver lets go of it, so no later agent is refused
+   * there. */
+  private letGo() {
+    const w = this.window();
+    const holding = this.holding;
+    this.holding = null;
+    if (!w || !this.held()) return;
+    void (holding ?? Promise.resolve()).then(() => sendControl({ pid: w.pid, window_id: w.windowId }, "release"))
+      .catch(() => {});
+  }
+
   private returnWindows() {
     const windows = (this.convo.borrowed ??= []).splice(0);
     for (const w of windows) void returnWindow(w.pid, w.windowId).catch(() => {});
+    // By the task's tag, the driver gives back the rest too (windows its scripts read) and stops counting them as
+    // the agent's, so the person's input there no longer pauses anything.
+    if (this.tag) void agentDone(this.tag).catch(() => {});
+  }
+
+  /** Where the patched driver saw this task's agent work last, by its tag: the window of an agent that works
+   * through scripts, which name no window, and the latest one whatever it calls. */
+  driverSaw(agents: DriverAgent[]) {
+    const tag = this.tag;
+    const latest = tag ? agents.find((a) => a.tag === tag) : undefined;
+    if (!latest) return;
+    const c = this.convo;
+    if (latest.pid === c.window?.pid && latest.window_id === c.window?.windowId) return;
+    c.window = { pid: latest.pid, windowId: latest.window_id };
+    this.window.set({ ...c.window });
   }
 
   /** After Take over: a window the person moved or resized gets enlarged again on the agent's next look (kept
@@ -347,8 +382,16 @@ export class Task {
    * waits for this, 2 s at most. */
   private handBackWindows() {
     const windows = this.convo.borrowed ?? [];
-    if (!windows.length) return;
-    const settled = Promise.all(windows.map((w) => returnWindow(w.pid, w.windowId, true).catch(() => null)));
+    const held = this.window();
+    const holding = this.holding;
+    this.holding = null;
+    if (!windows.length && !held) return;
+    const settled = Promise.all([
+      ...windows.map((w) => returnWindow(w.pid, w.windowId, true).catch(() => null)),
+      // The driver lets go of the window (after its take, if that is still on its way); the agent claims it again.
+      held ? (holding ?? Promise.resolve()).then(() => sendControl({ pid: held.pid, window_id: held.windowId }, "release"))
+        .catch(() => null) : null,
+    ]);
     const done: Promise<void> = Promise.race([settled, new Promise((ok) => setTimeout(ok, 2000))]).then(() => {
       if (this.handBack === done) this.handBack = null;
     });
@@ -386,6 +429,7 @@ export class Task {
   }
 
   private exited() {
+    this.letGo();
     if (this.reply) {
       this.reply = null;
       this.approval.set(null);

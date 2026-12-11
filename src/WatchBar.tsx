@@ -12,7 +12,7 @@ import { Spinner } from "./obf/spinner";
 import { agentName, secs, sessionTitle } from "./format";
 import { appearance } from "./theme";
 import {
-  agentList, currentControl, liveState, localNow, serverHeld, serverNow, shownKey, takeOver,
+  actOnHeld, agentList, asksFor, currentControl, heldOn, liveState, localNow, serverHeld, serverNow, shownKey, takeOver,
 } from "./store";
 import { findTask } from "./tasks";
 import { back, currentWatch, type Watching } from "./watch";
@@ -42,10 +42,13 @@ function place(b: api.Bounds | null | undefined): { x: number; y: number } {
 
 interface Seen {
   name: string;
+  agent: string;
   now: string;
   working: boolean;
   held: boolean;
   canTakeOver: boolean;
+  /** The person used the window while the agent worked: it waits for their answer. */
+  ask: api.Held | null;
   takeOver: () => void;
   resume: () => void;
 }
@@ -60,8 +63,10 @@ function seen(w: Watching): Seen | null {
     if (!t) return null;
     const state = t.state();
     const working = state === "working" || state === "asking" || state === "starting";
+    const h = heldOn(w.pid, w.windowId);
     return {
-      name: t.title(), working, held: t.held(), canTakeOver: working,
+      name: t.title(), agent: t.agentName, working, held: t.held(), canTakeOver: working,
+      ask: working && !t.held() && h?.state === "asking" ? h : null,
       now: t.held() ? `You have control. ${t.agentName} waits.`
         : working ? doing(t.live(), localNow(), lastThoughtTitle(t.items())) : stopped(t.agentName),
       takeOver: () => t.takeOver(), resume: () => t.resume(),
@@ -72,11 +77,14 @@ function seen(w: Watching): Seen | null {
   // The server reads the conversation of the session on show only.
   const here = shownKey() === w.key;
   const live = here ? liveState() : null;
-  const held = here && serverHeld();
+  const h = heldOn(w.pid, w.windowId);
+  const held = h?.state === "person" || h?.state === "handed_off" || (here && serverHeld());
+  const ask = !held && h?.state === "asking" ? h : null;
   return {
-    name: sessionTitle(a), working: !!live, held, canTakeOver: here && !!live && !!currentControl(),
+    name: sessionTitle(a), agent: agentName(a), working: !!live, held, canTakeOver: here && !!live && !!currentControl(), ask,
     now: held ? `You have control. ${agentName(a)} waits.` : !here ? "" : live ? doing(live, serverNow(), null) : stopped(agentName(a)),
-    takeOver: () => void takeOver("take"), resume: () => void takeOver("release"),
+    takeOver: () => void (ask ? actOnHeld(ask, "take") : takeOver("take")),
+    resume: () => void (h && !here ? actOnHeld(h, "release") : takeOver("release")),
   };
 }
 
@@ -100,6 +108,42 @@ function doing(live: api.Live | null, now: number, thought: string | null): stri
 
 function Bar(props: { watch: () => Watching }) {
   const s = () => seen(props.watch());
+  return (
+    <If when={s()?.ask} else={<WatchingStrip s={s} />}>
+      {(ask) => <Asking s={s} ask={ask} />}
+    </If>
+  );
+}
+
+/** The person used the agent's window while it worked: it waits for their answer, and goes on by itself once they
+ * stop using the window for a few seconds. */
+function Asking(props: { s: () => Seen | null; ask: () => api.Held }) {
+  return (
+    <View style={{
+      flex: 1, flexDirection: "row", alignItems: "center", gap: space(3), paddingLeft: space(4), paddingRight: space(2),
+      borderRadius: 12, borderWidth: 1, borderColor: token("color.border.subtle"), backgroundColor: token("color.surface.scene"),
+    }}>
+      <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+        <Icon name="pause" size={14} tone="muted" />
+      </View>
+      <View testID="watch-ask" style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <TextLabel size={12} weight="600" style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>
+          {`${props.s()?.agent ?? "The agent"} paused: you used its window`}
+        </TextLabel>
+        <TextLabel size={11} tone="muted" style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>
+          {`It goes on in ${asksFor(props.ask())} s unless you take over`}
+        </TextLabel>
+      </View>
+      <Button label="Take over" leadingIcon="mouse-pointer-click" variant="primary" size="sm" onPress={() => props.s()?.takeOver()} />
+      <Button label="Let it continue" leadingIcon="play" variant="quiet" size="sm" onPress={() => void actOnHeld(props.ask(), "continue")} />
+      <View accessibilityElementsHidden style={{ width: 1, height: 20, flexShrink: 0, backgroundColor: token("color.border.subtle") }} />
+      <Button label="Back" leadingIcon="arrow-left" variant="quiet" size="sm" onPress={back} />
+    </View>
+  );
+}
+
+function WatchingStrip(props: { s: () => Seen | null }) {
+  const s = props.s;
   return (
     <View style={{
       flex: 1, flexDirection: "row", alignItems: "center", gap: space(3), paddingLeft: space(4), paddingRight: space(2),

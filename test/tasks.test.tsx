@@ -1,7 +1,7 @@
 // A task the app starts, against dev/fake_acp_agent.mjs (a scripted ACP agent):
 //   AGENT_WATCH_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs nsh test test/tasks.test.tsx
 import { expect, open } from "nsh/test";
-import { BASE, givenBack, handedBack, has, NOW, setUp, WINDOW, withAgent } from "./fakeBackend";
+import { agentDones, BASE, controls, driver, givenBack, handedBack, has, NOW, setUp, WINDOW, withAgent } from "./fakeBackend";
 
 withAgent("sends a task, shows its thinking and steps, asks before a click, then the answer", async () => {
   const app = await setUp();
@@ -86,6 +86,11 @@ withAgent("takes the window over mid-turn, then a message hands it back", async 
   // Handing it back asked the driver to enlarge it again if the person moved or resized it.
   expect(handedBack(app).length).toBe(1);
   expect(handedBack(app)[0].window_id).toBe(7);
+  // The driver held the window for the person meanwhile, so no call of the agent's acted on it.
+  expect(controls(app)).toEqual([
+    { pid: 4242, window_id: 7, action: "take" },
+    { pid: 4242, window_id: 7, action: "release" },
+  ]);
   await app.press("text:Deny");
   await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 15000 });
   // Back with the agent, whose turn ended: now the window goes back.
@@ -163,4 +168,51 @@ withAgent("shows the watch bar whenever the agent's window is in front, however 
   await app.waitUntil(() => !has(app.texts(), "Watching Slowly fill in the expense form"), { timeout: 5000 });
   await app.waitUntil(() => leases(0) > 0, { timeout: 5000 });
   await app.press("label:Stop");
+});
+
+withAgent("asks the person who used the agent's window, and lets the agent go on or takes over", async () => {
+  const app = await setUp();
+  await app.press("text:New task");
+  await app.type("id:composer", "Slowly fill in the expense form");
+  await app.submit("id:composer");
+  await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });
+  // The person pressed in the agent's window: the driver pauses the agent and the app asks.
+  driver.asking = true;
+  await app.waitFor("id:ask-continue", { timeout: 5000 });
+  expect(has(app.texts(), "Test agent paused: you used Expenses. It goes on in ")).toBe(true);
+  await app.press("id:ask-continue");
+  await app.waitFor("text:Test agent is working in Expenses", { timeout: 5000 });
+  expect(controls(app)).toEqual([{ ns: "cua-driver-local", pid: 4242, window_id: 7, action: "continue" }]);
+  // Again, and this time they take over: the turn stops and the driver holds the window for them.
+  driver.asking = true;
+  await app.waitFor("id:ask-take-over", { timeout: 5000 });
+  await app.press("id:ask-take-over");
+  await app.waitFor("id:live-card >> text:Resume agent", { timeout: 5000 });
+  expect(has(app.texts(), "You took over. Test agent waits until you press Resume agent.")).toBe(true);
+  expect(controls(app).slice(1)).toEqual([{ pid: 4242, window_id: 7, action: "take" }]);
+});
+
+withAgent("learns the window of an agent that works through scripts from the driver, by the task's tag", async () => {
+  const app = await setUp();
+  await app.press("text:New task");
+  await app.type("id:composer", "Run a script on the expense form");
+  await app.submit("id:composer");
+  // Its script names no window, so nothing to give back by window; the app ends the turn by the task's tag.
+  await app.waitUntil(() => agentDones(app).length === 1, { timeout: 15000 });
+  expect(givenBack(app).length).toBe(0);
+  const tag = agentDones(app)[0];
+  expect(tag.startsWith("agentwatch-")).toBe(true);
+  // The next turn: the driver saw the task's agent work in the expense form, under that tag.
+  driver.agents = [{ ns: "cua-driver-local", tag, pid: WINDOW.pid, window_id: WINDOW.window_id, idle_ms: 40 },
+    { ns: "cua-driver-local", tag: "agentwatch-another-task", pid: 99, window_id: 9, idle_ms: 10 }];
+  await app.type("id:composer", "Run a script on the expense form, slowly");
+  await app.submit("id:composer");
+  await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });
+  // The person presses in it: the app asks, as for any agent's window.
+  driver.asking = true;
+  await app.waitFor("id:ask-continue", { timeout: 5000 });
+  await app.press("id:ask-continue");
+  expect(controls(app)).toEqual([{ ns: "cua-driver-local", pid: 4242, window_id: 7, action: "continue" }]);
+  await app.waitUntil(() => agentDones(app).length === 2, { timeout: 20000 });
+  expect(agentDones(app)[1]).toBe(tag);
 });

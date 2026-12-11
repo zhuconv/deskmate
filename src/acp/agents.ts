@@ -123,11 +123,15 @@ async function localDriverReady(): Promise<boolean> {
 /** Our cua-driver for the app's tasks, or null to leave the agent the cua-driver it has: when CuaDriverLocal.app
  * isn't installed, still lacks a permission, or AGENT_WATCH_PATCHED_DRIVER=0 says not to. Without a flag, `mcp`
  * proxies to the app's daemon and starts it inside the app when it isn't running. */
-export async function patchedDriver(): Promise<McpServer | null> {
+export async function patchedDriver(tag: string | null = null): Promise<McpServer | null> {
   if (process.env.AGENT_WATCH_PATCHED_DRIVER === "0" || !(await localDriverReady())) return null;
   const env = process.env.AGENT_WATCH_KEEP_VISIBLE === "0" ? DRIVER_ENV : [...DRIVER_ENV, KEEP_VISIBLE];
-  return { name: "cua-driver", command: LOCAL_DRIVER, args: ["mcp"], env };
+  return { name: "cua-driver", command: LOCAL_DRIVER, args: ["mcp"], env: tag ? [...env, { name: SESSION_TAG, value: tag }] : env };
 }
+
+/** The task's tag on its agent's driver connection: the driver reports where that agent works under it, whatever
+ * tools the agent calls (a script names no window), and the app ends the agent's turn there by it. */
+const SESSION_TAG = "CUA_DRIVER_SESSION_TAG";
 
 /** Asks our driver to enlarge each window the agent reads to fill its display (below the menu bar) and to put it
  * back afterwards. macOS judges a window fully covered only when the windows in front hide all of it, and it treats
@@ -229,9 +233,10 @@ async function ensureClaudeWorkspace(cwd: string) {
   await run(nodePath(), ["-e", COPY_SKILL, driverSkill(), `${dir}/skills/cua-driver`], { timeoutMs: 15_000 }).catch(() => null);
 }
 
-/** What session/new takes for this kind: where it works, its MCP servers, and Claude's own options. */
-export async function sessionParams(kind: AgentKind, cwd: string): Promise<Record<string, unknown>> {
-  const driver = kind === "claude" || kind === "codex" ? await patchedDriver() : null;
+/** What session/new takes for this kind: where it works, its MCP servers (our driver's tagged with `tag`), and
+ * Claude's own options. */
+export async function sessionParams(kind: AgentKind, cwd: string, tag: string | null = null): Promise<Record<string, unknown>> {
+  const driver = kind === "claude" || kind === "codex" ? await patchedDriver(tag) : null;
   const claude = { disallowedTools: CLAUDE_DISALLOWED };
   // Without the patched daemon the agent keeps its own config, with the cua-driver it names.
   if (!driver) return kind === "claude" ? { cwd, mcpServers: [], _meta: { claudeCode: { options: claude } } } : { cwd, mcpServers: [] };

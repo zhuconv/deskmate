@@ -5,6 +5,8 @@
 //   default   thinks, looks at a window, asks to click (session/request_permission), clicks, answers.
 //   "slow"     the same with long steps, so a test can queue a message or stop the turn.
 //   "stress"   streams fast: 4000 answer chunks and 300 steps, to measure the app while it draws them.
+//   "script"   runs one run_script that names the app's pid but no window, as a real agent's scripts do
+//              ("slow" too: a long one).
 //   "exit"     exits mid-turn, as a crashed adapter would.
 //   "which model"  answers with the model and the effort the session runs on.
 //
@@ -108,6 +110,18 @@ async function normal(sessionId, text, live) {
     10, slow ? 150 : 40, live);
 }
 
+async function scripted(sessionId, text, live) {
+  const slow = /slow/i.test(text);
+  live.message = "m1";
+  await stream(sessionId, "agent_thought_chunk", "One script fills in the form.", 4, slow ? 120 : 40, live);
+  await step(sessionId, live, "c1", "run_script",
+    { script: 'const app = await cua.getApp({pid: 4242});\nawait app.click({role: "AXTextField", name: "Date"});', timeout_ms: 120000 },
+    { calls: [{ call: 1, op: "get_app", ok: true, detail: "window 7 of pid 4242" }] }, slow ? 8000 : 300);
+  if (live.stop) return;
+  live.message = "m2";
+  await stream(sessionId, "agent_message_chunk", "The script filled in the date.", 4, slow ? 150 : 40, live);
+}
+
 async function stress(sessionId, live) {
   // About 500 answer chunks a second for 8 s, a step every 13 chunks (300 in all): far past a real agent.
   const words = "Each piece is a small chunk of answer text, to see whether the UI keeps up with heavy streaming. ";
@@ -146,7 +160,8 @@ async function prompt(id, params) {
     send({ id, result: { stopReason: "end_turn" } });
     return;
   }
-  const work = /stress/i.test(text) ? stress(sessionId, live) : normal(sessionId, text, live);
+  const work = /stress/i.test(text) ? stress(sessionId, live)
+    : /\bscript\b/i.test(text) ? scripted(sessionId, text, live) : normal(sessionId, text, live);
   await Promise.race([work, stopped]);
   cancelled = null;
   send({ id, result: { stopReason: live.stop ? "cancelled" : "end_turn" } });

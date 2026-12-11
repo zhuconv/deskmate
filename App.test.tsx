@@ -13,6 +13,14 @@ const WINDOW = { pid: 1, window_id: 2, app: "Expenses", title: "Expense report",
 
 // Who holds the window: the person's Take over makes it theirs until they hand it back.
 let held: string | null = null;
+// The patched driver's question after the person used the agent's window: until when it waits for their answer.
+let askingUntil: number | null = null;
+
+function heldList() {
+  if (held) return [{ ns: "cua-driver-local", pid: 1, window_id: 2, state: held, since_ms: NOW * 1000 }];
+  if (askingUntil) return [{ ns: "cua-driver-local", pid: 1, window_id: 2, state: "asking", asks_until_ms: askingUntil, since_ms: NOW * 1000 }];
+  return [];
+}
 
 const items = [
   { role: "user", text: "Fill in the train ticket expense form, don't submit yet", time: NOW - 60 },
@@ -29,13 +37,15 @@ function state() {
     now: NOW, agents, selected: "claude-1",
     view: { pid: 1, window_id: 2, seq: 5, time: NOW, age: 0, bounds: { x: 0, y: 0, width: 800, height: 500 } },
     cursor: { fx: 0.5, fy: 0.5, visible: true, color: "#7c5cff", clicks: [] },
-    control: { ns: "cua-driver", pid: 1, window_id: 2, held: held ? { state: held } : null, error: null },
+    control: { ns: "cua-driver", pid: 1, window_id: 2, held: held ? { state: held } : askingUntil ? { state: "asking" } : null, error: null },
+    held: heldList(),
   };
 }
 
 function control(request: StubRequest) {
   const action = JSON.parse(request.body ?? "{}").action;
   held = action === "take" ? "person" : null;
+  askingUntil = null;
   return { body: { ok: true, error: null } };
 }
 
@@ -54,6 +64,7 @@ function setUp() {
     modules: { "fs/promises": { readFile: "testtoken\n" }, os: { homedir: "/Users/test" } },
     network: {
       [`GET ${BASE}api/state*`]: () => ({ body: state() }),
+      [`GET ${BASE}api/held`]: () => ({ body: { now: NOW, held: heldList() } }),
       [`GET ${BASE}api/chat*`]: chat,
       [`GET ${BASE}api/window*`]: { body: { window: WINDOW, error: null } },
       [`GET ${BASE}api/front`]: { body: { pid: 1 } },
@@ -101,4 +112,35 @@ test("watches the agent's window, takes it over and hands it back", async () => 
   const leases = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("api/watch")).map((r) => JSON.parse(r.body ?? "{}"));
   expect(leases[0]).toEqual({ pid: 1, window_id: 2, seconds: 3 });
   await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("api/watch") && JSON.parse(r.body ?? "{}").seconds === 0));
+});
+
+test("asks the person who used the agent's window whether they take over, and lets the agent go on", async () => {
+  held = null;
+  askingUntil = Date.now() + 9000;
+  const app = await setUp();
+  await app.waitFor("id:ask-continue", { timeout: 5000 });
+  expect(app.texts().some((t) => t.startsWith("Claude paused: you used Expenses · “Expense report”. It goes on in "))).toBe(true);
+  // The bar over the window asks the same.
+  await app.press("id:live-card >> text:Watch");
+  await app.waitFor("text:Claude paused: you used its window");
+  expect(app.texts().some((t) => /^It goes on in \d+ s unless you take over$/.test(t))).toBe(true);
+  await app.press("id:ask-continue");
+  await app.waitFor("text:Claude is working in Expenses · “Expense report”", { timeout: 5000 });
+  const sent = app.requests().filter((r) => r.url.endsWith("api/control")).map((r) => JSON.parse(r.body ?? "{}"));
+  expect(sent).toEqual([{ ns: "cua-driver-local", pid: 1, window_id: 2, action: "continue" }]);
+  await app.waitUntil(() => !app.texts().includes("Claude paused: you used its window"));
+});
+
+test("taking over from the question holds the window until the person hands it back", async () => {
+  held = null;
+  askingUntil = Date.now() + 9000;
+  const app = await setUp();
+  await app.waitFor("id:ask-take-over", { timeout: 5000 });
+  await app.press("id:ask-take-over");
+  await app.waitFor("id:live-card >> text:Resume agent", { timeout: 5000 });
+  await app.press("id:live-card >> text:Resume agent");
+  await app.waitFor("id:live-card >> text:Take over", { timeout: 5000 });
+  const sent = app.requests().filter((r) => r.url.endsWith("api/control")).map((r) => JSON.parse(r.body ?? "{}"));
+  expect(sent.map((b) => b.action)).toEqual(["take", "release"]);
+  expect(sent[0].ns).toBe("cua-driver-local");
 });

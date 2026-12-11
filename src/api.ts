@@ -41,11 +41,26 @@ export interface Control {
   error?: string | null;
 }
 
+/** A window the person holds, or is being asked about after using it (the patched driver's control state). */
+export interface Held {
+  ns: string;
+  pid: number;
+  window_id: number;
+  /** `asking`: the person used the window while its agent worked, so the agent's next action waits for their
+   * answer until `asks_until_ms` (each further press of theirs starts the wait over). `person`: they took it over.
+   * `handed_off`: the agent handed it to them. `released`: handed back, until the agent claims it. */
+  state: "asking" | "person" | "handed_off" | "released";
+  asks_until_ms?: number;
+  since_ms?: number;
+  message?: string;
+}
+
 export interface State {
   now: number;
   agents: Agent[];
   selected: string | null;
   control: Control | null;
+  held?: Held[];
   error?: string | null;
   session?: string | null;
 }
@@ -135,8 +150,31 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 /** The person takes the window over, lets a paused agent go on, or hands the window back. */
 export type ControlAction = "take" | "continue" | "release";
 
-export function sendControl(target: Control, action: ControlAction): Promise<{ ok: boolean; error?: string | null }> {
-  return post("api/control", { ns: target.ns, pid: target.pid, window_id: target.window_id, action });
+/** The window to act on; without `ns`, on every patched daemon (an app task's window). */
+export interface ControlTarget {
+  ns?: string | null;
+  pid: number;
+  window_id: number;
+}
+
+export function sendControl(target: ControlTarget, action: ControlAction): Promise<{ ok: boolean; error?: string | null }> {
+  return post("api/control", { ...(target.ns ? { ns: target.ns } : {}), pid: target.pid, window_id: target.window_id, action });
+}
+
+/** The windows held or asked about now, for the watch bar while an agent works. */
+/** Where the agent of an app task works now, as the patched driver saw its calls: each task's agent carries the
+ * task's tag on its driver connection, so this holds whatever tools it calls (a script names no window). */
+export interface DriverAgent {
+  ns: string;
+  tag: string;
+  pid: number;
+  window_id: number;
+  /** Milliseconds since its last call there. */
+  idle_ms: number;
+}
+
+export async function fetchHeld(signal?: AbortSignal): Promise<{ now: number; held: Held[]; agents?: DriverAgent[] }> {
+  return (await get("api/held", signal)).json() as Promise<{ now: number; held: Held[]; agents?: DriverAgent[] }>;
 }
 
 /** Watch: the window comes to the front of the person's screen, as if they had clicked it. */
@@ -154,6 +192,12 @@ export function watchWindow(pid: number, windowId: number, seconds: number): Pro
  * (`returned` says what happened; null when it hadn't). With `onlyIfMoved`, the person hands the window back
  * after Take over instead: it stays enlarged unless they moved or resized it, and then the agent's next look
  * enlarges it again from where they left it. */
+/** A task's agent is done for now: the patched driver stops counting its windows as an agent's (the person's input
+ * there pauses nothing) and puts back every window it enlarged for that agent, scripts' included. */
+export function agentDone(tag: string): Promise<{ ok: boolean; returned?: unknown[]; error?: string }> {
+  return post("api/agent-done", { tag });
+}
+
 export function returnWindow(pid: number, windowId: number, onlyIfMoved = false):
   Promise<{ ok: boolean; returned?: (string | null)[]; error?: string }> {
   return post("api/return-window", onlyIfMoved ? { pid, window_id: windowId, only_if_moved: true } : { pid, window_id: windowId });

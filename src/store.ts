@@ -250,6 +250,7 @@ async function pollState() {
       problem.set(null);
       agents.set(state.agents);
       control.set(state.control);
+      holds.set(state.held ?? []);
       skew.set(Date.now() / 1000 - state.now);
     });
   } catch (error) {
@@ -272,14 +273,65 @@ export async function takeOver(action: api.ControlAction) {
   }
 }
 
+// ---- the person's use of an agent's window ----
+const holds = signal<api.Held[]>([]);
+let holdsBusy = false;
+
+/** What the patched driver says of window (pid, windowId): the person is being asked whether they take it over
+ * (`asking`), holds it, or was handed it. */
+export function heldOn(pid: number, windowId: number): api.Held | null {
+  return holds().find((h) => h.pid === pid && h.window_id === windowId) ?? null;
+}
+
+/** Seconds until an open question lets the agent go on by itself. */
+export function asksFor(h: api.Held | null): number {
+  return h?.asks_until_ms ? Math.max(0, Math.ceil((h.asks_until_ms - clock() * 1000) / 1000)) : 0;
+}
+
+async function pollHolds() {
+  if (holdsBusy) return;
+  holdsBusy = true;
+  try {
+    const { held, agents } = await api.fetchHeld();
+    batch(() => {
+      holds.set(held);
+      // Tasks from before a hot update have no driverSaw.
+      for (const t of taskList()) t.driverSaw?.(agents ?? []);
+    });
+  } catch {
+    // The state poll reports the backend's problems.
+  }
+  holdsBusy = false;
+}
+
+/** Acts on a window the patched driver holds or asks about: the person's answer to "Are you taking over?" (yes is
+ * `take`, `continue` lets the agent go on now), or their hand-back (`release`). An app task takes over and hands back
+ * with its own Take over and Resume agent, which do this too. */
+export async function actOnHeld(h: api.Held, action: api.ControlAction) {
+  try {
+    const result = await api.sendControl(h, action);
+    if (!result.ok) problem.set(result.error ? `Couldn't ${ACTION_WORDS[action]}: ${result.error}` : null);
+  } catch (error) {
+    problem.set(api.describe(error));
+  }
+  void pollHolds();
+}
+
 /** Starts following the backend; returns a function that stops it. */
 export function startFollowing(): () => void {
   restartChat();
   void pollState();
   const state = setInterval(() => void pollState(), 1500);
+  // While an agent works, its window's question shows within half a second of the person's press, and a task
+  // whose agent works through scripts learns its window from the driver.
+  const quick = setInterval(() => {
+    const working = taskList().some((t) => t.state() === "starting" || t.state() === "working");
+    if (working || agentWindows().some((w) => w.working)) void pollHolds();
+  }, 500);
   const tick = setInterval(() => clock.set(Date.now() / 1000), 250);
   return () => {
     clearInterval(state);
+    clearInterval(quick);
     clearInterval(tick);
     chatRun += 1;
     chatAbort?.abort();

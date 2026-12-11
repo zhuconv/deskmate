@@ -9,7 +9,9 @@ import { Icon } from "./obf/icon";
 import { StatusDot } from "./obf/selection";
 import { Spinner } from "./obf/spinner";
 import { agentName } from "./format";
-import { currentAgent, currentControl, liveState, serverHeld, shownKey, shownTask, takeOver, windowOfKey } from "./store";
+import {
+  actOnHeld, asksFor, currentAgent, currentControl, heldOn, liveState, serverHeld, shownKey, shownTask, takeOver, windowOfKey,
+} from "./store";
 import { isWatching, watch, watchPending, watchProblem } from "./watch";
 
 // What each window is (its app and title), once asked: windows keep their app, and Watch asks again anyway.
@@ -64,6 +66,12 @@ export function LiveStrip() {
     return !!liveState();
   };
   const held = () => (task() ? task()!.held() : serverHeld());
+  // The person used the agent's window while it worked: it waits for their answer (see the watch bar).
+  const ask = () => {
+    const w = target();
+    const h = w && working() && !held() ? heldOn(w.pid, w.windowId) : null;
+    return h?.state === "asking" ? h : null;
+  };
   // A task the app started can always be held back; a terminal's agent only on the patched driver.
   const canTakeOver = () => (task() ? working() : !!currentControl() && working());
   const where = () => {
@@ -71,12 +79,19 @@ export function LiveStrip() {
     if (!i) return "a window";
     return i.title ? `${i.app} · “${i.title}”` : i.app || "a window";
   };
-  const line = () => held()
+  const line = () => ask()
+    ? `${who()} paused: you used ${where()}. It goes on in ${asksFor(ask())} s unless you take over.`
+    : held()
     ? `You have control of ${where()}. ${who()} waits until you press Resume agent.`
     : working() ? `${who()} is working in ${where()}` : `${who()} isn't working now. It last worked in ${where()}.`;
   // Watch is for an agent at work; for one that stopped, the button only brings its last window forward.
   const watchLabel = () => (!working() && !held() ? "Show window" : isWatching(key()!) ? "Watching" : "Watch");
-  const takeOverNow = () => (task() ? task()!.takeOver() : void takeOver("take"));
+  const takeOverNow = () => {
+    const t = task();
+    if (t) return t.takeOver();
+    const h = ask();
+    void (h ? actOnHeld(h, "take") : takeOver("take"));
+  };
   const resumeNow = () => (task() ? task()!.resume() : void takeOver("release"));
   const problem = () => watchProblem(key()!);
   return (
@@ -84,8 +99,12 @@ export function LiveStrip() {
       <ComposerContextBar testID="live-card" label="The agent's window" style={{ paddingHorizontal: stripInset() }}>
         <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
           <If when={held()} else={
-            <If when={working()} else={<Icon name="monitor" size={14} tone="muted" />}>
-              <Spinner size={12} />
+            <If when={ask()} else={
+              <If when={working()} else={<Icon name="monitor" size={14} tone="muted" />}>
+                <Spinner size={12} />
+              </If>
+            }>
+              <Icon name="pause" size={14} tone="muted" />
             </If>
           }>
             <StatusDot size={7} color={token("color.status.warning.content")} />
@@ -98,8 +117,14 @@ export function LiveStrip() {
         <Button label={watchLabel()} leadingIcon="eye" variant="quiet" size="xs"
           disabled={watchPending(key()!)} onPress={() => { const k = key()!; void watch(k, () => windowOfKey(k)); }} />
         <If when={held()} else={
-          <If when={canTakeOver()}>
-            <Button label="Take over" leadingIcon="mouse-pointer-click" variant="quiet" size="xs" onPress={takeOverNow} />
+          <If when={ask()} else={
+            <If when={canTakeOver()}>
+              <Button label="Take over" leadingIcon="mouse-pointer-click" variant="quiet" size="xs" onPress={takeOverNow} />
+            </If>
+          }>
+            <Button testID="ask-take-over" label="Take over" leadingIcon="mouse-pointer-click" variant="primary" size="xs" onPress={takeOverNow} />
+            <Button testID="ask-continue" label="Let it continue" leadingIcon="play" variant="quiet" size="xs"
+              onPress={() => { const h = ask(); if (h) void actOnHeld(h, "continue"); }} />
           </If>
         }>
           <Button label="Resume agent" leadingIcon="play" variant="primary" size="xs" onPress={resumeNow} />
