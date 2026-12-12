@@ -1,5 +1,5 @@
 // A scripted ACP agent for the app's tests: no model, no tools of its own, the same messages a real
-// adapter sends. Run it through the app with AGENT_WATCH_FAKE_AGENT=<this file>.
+// adapter sends. Run it through the app with DESKMATE_FAKE_AGENT=<this file>.
 //
 // What a prompt gets:
 //   default   thinks, looks at a window, asks to click (session/request_permission), clicks, answers.

@@ -31,7 +31,7 @@ export interface Approval {
 const FLUSH_MS = 40;
 
 /** What the agent hears when the person hands the window back (the chat shows a note instead). */
-const HAND_BACK = "[Cue] I took over the window you were using and now hand it back to you. It may have changed "
+const HAND_BACK = "[Deskmate] I took over the window you were using and now hand it back to you. It may have changed "
   + "while I had it: call claim_control once, look at it again before you act, then carry on with the task.";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -51,7 +51,7 @@ export class Task {
   readonly window = signal<AgentWindow | null>(null);
   /** This task's tag on its agent's driver connection: the patched driver reports where the agent works under it,
    * and ends its turn there by it. Tasks from before a hot update have none. */
-  readonly tag = `agentwatch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  readonly tag = `deskmate-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   /** The cua-driver sessions its agent named: the backend lists them under Terminal sessions as well. */
   readonly driverSessions = signal<string[]>([]);
   /** The person took the window over: the agent waits for Resume agent. */
@@ -213,7 +213,7 @@ export class Task {
     await conn.request("initialize", {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      clientInfo: { name: "cue", title: "Cue", version: "0.1.0" },
+      clientInfo: { name: "deskmate", title: "Deskmate", version: "0.1.0" },
     }, 30_000);
     const params = await sessionParams(this.kind, cwd, this.tag ?? null);
     const session = await conn.request<{ sessionId: string; configOptions?: ConfigOption[] }>("session/new", params, 60_000);

@@ -1,5 +1,5 @@
-// On a real window, against dev/fake_backend.py (AGENT_WATCH_PORT=47898):
-//   AGENT_WATCH_PORT=47898 nsh test e2e/live.test.tsx --target macos --trace -v
+// On a real window, against dev/fake_backend.py (DESKMATE_PORT=47898):
+//   DESKMATE_PORT=47898 nsh test e2e/live.test.tsx --target macos --trace -v
 // It saves screenshots to e2e/out: the chat, a long scroll, then Watch with its bar, Take over and Resume agent.
 // The fake backend's Watch brings no real window forward, so the bar floats under where the agent's window would be.
 import { open, test } from "nsh/test";
@@ -8,7 +8,7 @@ const env = (globalThis as { process?: { env?: Record<string, string | undefined
 // The test sees only the env names nsh.json grants, so the pictures go to a fixed folder.
 const SHOTS = "e2e/out";
 // Only with a backend to talk to: a plain `nsh test` skips it.
-const live = env.AGENT_WATCH_PORT ? test : test.skip;
+const live = env.DESKMATE_PORT ? test : test.skip;
 
 live("chat, a long scroll, then Watch, Take over and Resume agent", async () => {
   const app = await open("../App.tsx", { network: "live", width: 1320, height: 860 });

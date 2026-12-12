@@ -1,4 +1,4 @@
-// The backend: today Cue's server (~/.local/share/agent-watch/server.py), on 127.0.0.1
+// The backend: today Deskmate's server (~/.local/share/deskmate/server.py), on 127.0.0.1
 // under a random token that only this user can read.
 import { readFile } from "fs/promises";
 import { homedir } from "os";
@@ -108,8 +108,8 @@ let base: Promise<string> | null = null;
 function root(): Promise<string> {
   if (!base) {
     const made = (async () => {
-      const token = (await readFile(`${homedir()}/Library/Caches/agent-watch/token`, "utf8")).trim();
-      const port = Number(process.env.AGENT_WATCH_PORT) || 47811;
+      const token = (await readFile(`${homedir()}/Library/Caches/deskmate/token`, "utf8")).trim();
+      const port = Number(process.env.DESKMATE_PORT) || 47811;
       return `http://127.0.0.1:${port}/${token}/`;
     })();
     made.catch(() => {

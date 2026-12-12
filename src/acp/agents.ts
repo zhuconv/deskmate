@@ -23,7 +23,7 @@ export interface McpServer {
 
 const home = () => homedir();
 
-const supportDir = () => `${home()}/Library/Application Support/io.github.zhuconv.agentwatch`;
+const supportDir = () => `${home()}/Library/Application Support/io.github.zhuconv.deskmate`;
 
 /** Where the agents run and work: their process's folder and their sessions' cwd (one Claude project for all). */
 export const workDir = () => `${supportDir()}/agents`;
@@ -80,7 +80,7 @@ export function launchOf(kind: AgentKind, shimDir: string | null = null): Launch
     case "agy":
       return { command: `${home()}/.local/bin/agy`, args: ["acp"] };
     case "test": {
-      const script = process.env.AGENT_WATCH_FAKE_AGENT;
+      const script = process.env.DESKMATE_FAKE_AGENT;
       return script ? { command: nodePath(), args: [script] } : null;
     }
   }
@@ -89,7 +89,7 @@ export function launchOf(kind: AgentKind, shimDir: string | null = null): Launch
 /** The kinds to offer in the picker, the test agent only when a test asks for it. */
 export function offeredKinds(): AgentKind[] {
   const kinds: AgentKind[] = ["claude", "codex", "agy"];
-  return process.env.AGENT_WATCH_FAKE_AGENT ? ["test", ...kinds] : kinds;
+  return process.env.DESKMATE_FAKE_AGENT ? ["test", ...kinds] : kinds;
 }
 
 /** Our cua-driver build (the zhuconv/cua fork: cursor feed, takeover, a watched window's cursor kept in sight, no
@@ -121,11 +121,11 @@ async function localDriverReady(): Promise<boolean> {
 }
 
 /** Our cua-driver for the app's tasks, or null to leave the agent the cua-driver it has: when CuaDriverLocal.app
- * isn't installed, still lacks a permission, or AGENT_WATCH_PATCHED_DRIVER=0 says not to. Without a flag, `mcp`
+ * isn't installed, still lacks a permission, or DESKMATE_PATCHED_DRIVER=0 says not to. Without a flag, `mcp`
  * proxies to the app's daemon and starts it inside the app when it isn't running. */
 export async function patchedDriver(tag: string | null = null): Promise<McpServer | null> {
-  if (process.env.AGENT_WATCH_PATCHED_DRIVER === "0" || !(await localDriverReady())) return null;
-  const env = process.env.AGENT_WATCH_KEEP_VISIBLE === "0" ? DRIVER_ENV : [...DRIVER_ENV, KEEP_VISIBLE];
+  if (process.env.DESKMATE_PATCHED_DRIVER === "0" || !(await localDriverReady())) return null;
+  const env = process.env.DESKMATE_KEEP_VISIBLE === "0" ? DRIVER_ENV : [...DRIVER_ENV, KEEP_VISIBLE];
   return { name: "cua-driver", command: LOCAL_DRIVER, args: ["mcp"], env: tag ? [...env, { name: SESSION_TAG, value: tag }] : env };
 }
 
@@ -136,7 +136,7 @@ const SESSION_TAG = "CUA_DRIVER_SESSION_TAG";
 /** Asks our driver to enlarge each window the agent reads to fill its display (below the menu bar) and to put it
  * back afterwards. macOS judges a window fully covered only when the windows in front hide all of it, and it treats
  * their rounded corners as see-through, so a full-size window behind the person's windows still counts as seen and
- * its app keeps drawing (a Tauri app like Anarlog stops otherwise). AGENT_WATCH_KEEP_VISIBLE=0 turns it off. */
+ * its app keeps drawing (a Tauri app like Anarlog stops otherwise). DESKMATE_KEEP_VISIBLE=0 turns it off. */
 const KEEP_VISIBLE = { name: "CUA_DRIVER_KEEP_VISIBLE", value: "fill" };
 
 /** Tools Claude may not use in the app's tasks. cua-driver's agent_display adds a display macOS treats as a
@@ -195,7 +195,7 @@ const driverSkill = () => `${home()}/.cua-driver-local/packages/current/Skills/c
 /** A PreToolUse hook for Read: it may open the work folder's skills only, as cua-driver-bench's agent may read
  * only its skill folder (there a permission mode that refuses whatever isn't allowed does it; ours asks the
  * classifier instead, so the hook says no first). */
-const READ_SKILLS_ONLY = `// Cue: Read opens only the files of the skills in the work folder.
+const READ_SKILLS_ONLY = `// Deskmate: Read opens only the files of the skills in the work folder.
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
 let raw = "";
@@ -207,7 +207,7 @@ const skills = real(resolve(cwd, ".claude/skills"));
 const asked = real(resolve(cwd, String(input.tool_input?.file_path ?? "")));
 if (asked !== skills && !asked.startsWith(skills + sep)) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
-    permissionDecisionReason: "In Cue tasks, Read opens only the cua-driver skill's files (.claude/skills/)." } }));
+    permissionDecisionReason: "In Deskmate tasks, Read opens only the cua-driver skill's files (.claude/skills/)." } }));
 }
 `;
 
@@ -261,7 +261,7 @@ export async function ensureDriverShim(): Promise<string | null> {
   const path = `${dir}/cua-driver`;
   const script = [
     "#!/bin/sh",
-    "# Cue: the cua-driver its agents call, sent to the driver the app gives their tasks.",
+    "# Deskmate: the cua-driver its agents call, sent to the driver the app gives their tasks.",
     `exec '${LOCAL_DRIVER}' "$@"`,
     "",
   ].join("\n");

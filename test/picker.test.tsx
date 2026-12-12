@@ -1,6 +1,6 @@
 // The composer's agent, model and effort picker (src/ModelPicker.tsx), against dev/fake_acp_agent.mjs, whose sessions
 // report models shaped as claude-agent-acp's and answer "which model" with the model and effort they run on:
-//   AGENT_WATCH_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs nsh test test/picker.test.tsx
+//   DESKMATE_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs nsh test test/picker.test.tsx
 import { expect } from "nsh/test";
 import { has, setUp, withAgent } from "./fakeBackend";
 

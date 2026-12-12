@@ -1,16 +1,16 @@
 // A real GUI task from the app: the agent opens Anarlog, reads the past meetings and proposes folders for them.
 // It only looks (the task says not to change anything). On a real window, so you can watch it work and answer
 // any approval it asks for yourself: the test never approves.
-//   AGENT_WATCH_E2E=anarlog nsh test e2e/anarlog.test.tsx --target macos -v           Claude
-//   AGENT_WATCH_E2E=anarlog-codex nsh test e2e/anarlog.test.tsx --target macos -v     Codex
+//   DESKMATE_E2E=anarlog nsh test e2e/anarlog.test.tsx --target macos -v           Claude
+//   DESKMATE_E2E=anarlog-codex nsh test e2e/anarlog.test.tsx --target macos -v     Codex
 // A test window takes no clicks from a person, even with `--foreground` (NSH filters the user's input in a test
 // session). To look through the run, open the app with `nsh run` while the backend runs: the run's Claude session
-// shows under Terminal sessions. `linger` (AGENT_WATCH_E2E=anarlog,linger) keeps the window open 10 minutes after.
+// shows under Terminal sessions. `linger` (DESKMATE_E2E=anarlog,linger) keeps the window open 10 minutes after.
 // Screenshots go to e2e/out/anarlog-*.png; the log has the steps as they come and the whole chat at the end.
 import { open, test } from "nsh/test";
 
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-const wanted = (env.AGENT_WATCH_E2E ?? "").split(",");
+const wanted = (env.DESKMATE_E2E ?? "").split(",");
 const SHOTS = "e2e/out";
 const LIMIT_MS = 30 * 60_000;
 const LINGER_MS = wanted.includes("linger") ? 10 * 60_000 : 0;

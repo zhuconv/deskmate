@@ -1,5 +1,5 @@
 // A task the app starts, against dev/fake_acp_agent.mjs (a scripted ACP agent):
-//   AGENT_WATCH_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs nsh test test/tasks.test.tsx
+//   DESKMATE_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs nsh test test/tasks.test.tsx
 import { expect, open } from "nsh/test";
 import { agentDones, BASE, controls, driver, givenBack, handedBack, has, NOW, setUp, WINDOW, withAgent } from "./fakeBackend";
 
@@ -201,10 +201,10 @@ withAgent("learns the window of an agent that works through scripts from the dri
   await app.waitUntil(() => agentDones(app).length === 1, { timeout: 15000 });
   expect(givenBack(app).length).toBe(0);
   const tag = agentDones(app)[0];
-  expect(tag.startsWith("agentwatch-")).toBe(true);
+  expect(tag.startsWith("deskmate-")).toBe(true);
   // The next turn: the driver saw the task's agent work in the expense form, under that tag.
   driver.agents = [{ ns: "cua-driver-local", tag, pid: WINDOW.pid, window_id: WINDOW.window_id, idle_ms: 40 },
-    { ns: "cua-driver-local", tag: "agentwatch-another-task", pid: 99, window_id: 9, idle_ms: 10 }];
+    { ns: "cua-driver-local", tag: "deskmate-another-task", pid: 99, window_id: 9, idle_ms: 10 }];
   await app.type("id:composer", "Run a script on the expense form, slowly");
   await app.submit("id:composer");
   await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });

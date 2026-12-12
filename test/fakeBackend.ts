@@ -1,10 +1,10 @@
 // The backend the app's tests stand in for (the long polls of /api/state, /api/chat and /api/front, Watch's
 // /api/window and /api/front), and the scripted agent the task tests run (dev/fake_acp_agent.mjs):
-//   AGENT_WATCH_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs nsh test
+//   DESKMATE_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs nsh test
 import { open, test } from "nsh/test";
 
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-export const withAgent = env.AGENT_WATCH_FAKE_AGENT ? test : test.skip;
+export const withAgent = env.DESKMATE_FAKE_AGENT ? test : test.skip;
 
 export const BASE = "http://127.0.0.1:47811/testtoken/";
 export const NOW = 1_800_000_000;

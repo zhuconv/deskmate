@@ -1,12 +1,12 @@
 // The agent, model and effort picker on a real window, against dev/fake_acp_agent.mjs and dev/fake_backend.py (47898):
-//   AGENT_WATCH_PORT=47898 AGENT_WATCH_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs \
+//   DESKMATE_PORT=47898 DESKMATE_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs \
 //     nsh test e2e/picker-live.test.tsx --target macos -v
 // Screenshots go to e2e/out/picker-*.png: a new task's picker, its efforts beside a row, a task's picker, dark.
 import { open, test } from "nsh/test";
 
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 const SHOTS = "e2e/out";
-const live = env.AGENT_WATCH_PORT && env.AGENT_WATCH_FAKE_AGENT ? test : test.skip;
+const live = env.DESKMATE_PORT && env.DESKMATE_FAKE_AGENT ? test : test.skip;
 const has = (texts: string[], part: string) => texts.some((t) => t.includes(part));
 
 live("the picker for a new task and for a task, light and dark", async () => {

@@ -1,5 +1,5 @@
 // How a step reads: cua-driver calls and the agents' own tools in a few Chinese words.
-// Ported from Cue's server (server.py's cua_label, step_item, cua_outcome, thought_title),
+// Ported from Deskmate's server (server.py's cua_label, step_item, cua_outcome, thought_title),
 // so a task the app started reads the same as one started in a terminal.
 import type { Item, StepStatus } from "./api";
 

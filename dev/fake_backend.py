@@ -1,8 +1,8 @@
 #!/usr/bin/python3
-"""A stand-in for Cue's backend, for trying the app without a live agent.
+"""A stand-in for Deskmate's backend, for trying the app without a live agent.
 
-It serves the API of ~/.local/share/agent-watch/server.py on 127.0.0.1 under the same token
-(~/Library/Caches/agent-watch/token). There are three agents. The first one has a conversation of
+It serves the API of ~/.local/share/deskmate/server.py on 127.0.0.1 under the same token
+(~/Library/Caches/deskmate/token). There are three agents. The first one has a conversation of
 a few hundred items that keeps growing (a thought, a step, sometimes an answer, every 2–3 s). Its
 window picture changes 4 times a second, and its cursor glides somewhere new every 1.2 s and clicks
 there. The person can take the window over (/api/control); the agent then stops until it is handed
@@ -10,7 +10,7 @@ back. Watch (/api/front) brings no real window forward: it says it did, and that
 
     /usr/bin/python3 dev/fake_backend.py [--port 47898] [--items 400]
 
-Point the app at it with AGENT_WATCH_PORT=47898.
+Point the app at it with DESKMATE_PORT=47898.
 """
 import argparse
 import io
@@ -26,7 +26,7 @@ from urllib.parse import parse_qs, urlparse
 
 from PIL import Image, ImageDraw, ImageFont
 
-CACHE = os.path.expanduser("~/Library/Caches/agent-watch")
+CACHE = os.path.expanduser("~/Library/Caches/deskmate")
 FIRST_ITEMS = 300
 CHAT_WAIT = 8.0
 CLICK_SHOWN = 3.0
@@ -499,7 +499,7 @@ def main():
     threading.Thread(target=grow, daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     server.daemon_threads = True
-    print("fake Cue backend on 127.0.0.1:%d (frames %d KB each, ready in %.1f s)" % (
+    print("fake Deskmate backend on 127.0.0.1:%d (frames %d KB each, ready in %.1f s)" % (
         args.port, sum(len(f) for f in FRAMES) // len(FRAMES) // 1024, time.time() - started), flush=True)
     server.serve_forever()
 

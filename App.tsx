@@ -36,7 +36,7 @@ function heading(): { title: string; detail: string } {
   }
   if (choosingNew()) return { title: "New task", detail: "" };
   const agent = currentAgent();
-  if (!agent) return { title: "Cue", detail: "" };
+  if (!agent) return { title: "Deskmate", detail: "" };
   const name = agentName(agent);
   const status = sessionStatus(agent, serverNow());
   return { title: sessionTitle(agent), detail: status ? `${name} · ${status}` : name };
@@ -224,7 +224,7 @@ function App() {
   // empty implicit window): the main one, and the bar a watch floats under the agent's window.
   return (
     <>
-      <Window id="main" title="Cue" titleBar={{ style: "hidden", height: TITLE_BAR }}
+      <Window id="main" title="Deskmate" titleBar={{ style: "hidden", height: TITLE_BAR }}
         defaultSize={{ width: 1200, height: 820 }} minSize={{ width: 800, height: 560 }} restoreBounds>
         <UiTheme.Provider value={appearance()}>
           <Shell />

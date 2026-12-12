@@ -1,11 +1,11 @@
 // The real agents through ACP, each a short model call:
-//   AGENT_WATCH_E2E=claude,agy,codex nsh test e2e/agents.test.tsx                 a question with no tools
-//   AGENT_WATCH_E2E=claude-tool,claude-shim,codex-driver nsh test e2e/agents.test.tsx   (needs CuaDriverLocal.app, see src/acp/agents.ts)
+//   DESKMATE_E2E=claude,agy,codex nsh test e2e/agents.test.tsx                 a question with no tools
+//   DESKMATE_E2E=claude-tool,claude-shim,codex-driver nsh test e2e/agents.test.tsx   (needs CuaDriverLocal.app, see src/acp/agents.ts)
 //                                                                                    the patched cua-driver, read-only
 import { expect, open, test } from "nsh/test";
 
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
-const wanted = (env.AGENT_WATCH_E2E ?? "").split(",");
+const wanted = (env.DESKMATE_E2E ?? "").split(",");
 const BASE = "http://127.0.0.1:47811/testtoken/";
 const QUESTION = "Don't use any tools. Answer in one sentence: what is 1 plus 1?";
 
@@ -96,7 +96,7 @@ async function runTask(app: Awaited<ReturnType<typeof setUp>>, label: string, te
   const app = await setUp();
   const texts = await runTask(app, "Claude", "Run this command with Bash: command -v cua-driver && cua-driver --version . Paste its output exactly and do nothing else.");
   console.log(`Claude shim screen: ${texts.join(" | ")}`);
-  expect(texts.some((t) => t.includes("io.github.zhuconv.agentwatch/bin/cua-driver"))).toBe(true);
+  expect(texts.some((t) => t.includes("io.github.zhuconv.deskmate/bin/cua-driver"))).toBe(true);
   expect(texts.some((t) => t.includes("0.73.7"))).toBe(true);
 });
 

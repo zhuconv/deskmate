@@ -1,6 +1,6 @@
 {
-  "name": "Cue",
-  "id": "io.github.zhuconv.agentwatch",
+  "name": "Deskmate",
+  "id": "io.github.zhuconv.deskmate",
   "version": "0.1.0",
   "build": 1,
   "icon": {
@@ -8,7 +8,7 @@
   },
   "appearance": "system",
   "window": {
-    "title": "Cue"
+    "title": "Deskmate"
   },
   "capabilities": {
     "network": {
@@ -18,11 +18,11 @@
     },
     "fs": {
       "read": [
-        "${homeDir}/Library/Caches/agent-watch",
+        "${homeDir}/Library/Caches/deskmate",
         "${homeDir}/Library/Caches/cua-driver-local"
       ],
       "write": [
-        "${homeDir}/Library/Application Support/io.github.zhuconv.agentwatch"
+        "${homeDir}/Library/Application Support/io.github.zhuconv.deskmate"
       ]
     },
     "homeDir": true,
@@ -34,10 +34,11 @@
         "/Applications/CuaDriverLocal.app/Contents/MacOS/cua-driver-local"
       ],
       "env": [
-        "AGENT_WATCH_PORT",
-        "AGENT_WATCH_FAKE_AGENT",
-        "AGENT_WATCH_PATCHED_DRIVER",
-        "AGENT_WATCH_E2E",
+        "DESKMATE_PORT",
+        "DESKMATE_FAKE_AGENT",
+        "DESKMATE_PATCHED_DRIVER",
+        "DESKMATE_E2E",
+        "DESKMATE_KEEP_VISIBLE",
         "USER",
         "LOGNAME",
         "SHELL",
