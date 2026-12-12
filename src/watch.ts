@@ -39,7 +39,7 @@ let frontSeq = -1;
 /** Set when Watch or Back changed the front window ahead of the backend: answers still at this count describe the
  * window from before, so they're ignored until the backend sees the change, for 2 s at most. */
 let ahead: { seq: number; until: number } | null = null;
-/** Agent Watch's own process: no bar over its windows, even when an agent works in one. */
+/** Cue's own process: no bar over its windows, even when an agent works in one. */
 const ownPid = signal<number | null>(null);
 /** How long one renewal keeps the agent's cursor in sight; renewed every second while the bar shows. */
 const CURSOR_LEASE = 3;
@@ -91,7 +91,7 @@ export async function watch(key: string, follow: () => AgentWindow | null) {
  * Call while rendering (it makes effects); returns a function that stops it. */
 export function followFront(list: () => AgentAt[]): () => void {
   agents = list;
-  // A child's parent is this process, the one that owns Agent Watch's windows. Node, which runs the agents, is a
+  // A child's parent is this process, the one that owns Cue's windows. Node, which runs the agents, is a
   // program the app may already start; a shell is not.
   run(nodePath(), ["-e", "process.stdout.write(String(process.ppid))"], { timeoutMs: 5000 })
     .then((out) => ownPid.set(Number.parseInt(out.stdout, 10) || null))
@@ -179,10 +179,10 @@ export function endWatch() {
   asked.set(null);
 }
 
-/** Back: the person returns to Agent Watch's main window, and the bar goes with the agent's window. */
+/** Back: the person returns to Cue's main window, and the bar goes with the agent's window. */
 export function back() {
   endWatch();
-  // Agent Watch's own window comes forward: no agent works there, so the bar goes now, not when the backend sees it.
+  // Cue's own window comes forward: no agent works there, so the bar goes now, not when the backend sees it.
   ahead = { seq: frontSeq, until: Date.now() + 2000 };
   front.set(null);
   if (isAvailable) Window.get("main")?.focus();

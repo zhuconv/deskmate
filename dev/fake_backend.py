@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""A stand-in for the agent-watch backend, for trying the app without a live agent.
+"""A stand-in for Cue's backend, for trying the app without a live agent.
 
 It serves the API of ~/.local/share/agent-watch/server.py on 127.0.0.1 under the same token
 (~/Library/Caches/agent-watch/token). There are three agents. The first one has a conversation of
@@ -499,7 +499,7 @@ def main():
     threading.Thread(target=grow, daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     server.daemon_threads = True
-    print("fake agent-watch backend on 127.0.0.1:%d (frames %d KB each, ready in %.1f s)" % (
+    print("fake Cue backend on 127.0.0.1:%d (frames %d KB each, ready in %.1f s)" % (
         args.port, sum(len(f) for f in FRAMES) // len(FRAMES) // 1024, time.time() - started), flush=True)
     server.serve_forever()
 

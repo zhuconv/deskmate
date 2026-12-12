@@ -1,5 +1,5 @@
 // While the person watches, a small bar floats under the agent's window, as zenius's "Watching <task>" strip:
-// what the agent is doing now, Take over / Resume agent, and Back to Agent Watch. It never takes the focus,
+// what the agent is doing now, Take over / Resume agent, and Back to Cue. It never takes the focus,
 // so the agent's window stays the one in front.
 import { effect, View } from "nsh";
 import { displays, Window, type WindowRef } from "nsh/desktop";

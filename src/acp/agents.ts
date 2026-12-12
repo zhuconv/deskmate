@@ -195,7 +195,7 @@ const driverSkill = () => `${home()}/.cua-driver-local/packages/current/Skills/c
 /** A PreToolUse hook for Read: it may open the work folder's skills only, as cua-driver-bench's agent may read
  * only its skill folder (there a permission mode that refuses whatever isn't allowed does it; ours asks the
  * classifier instead, so the hook says no first). */
-const READ_SKILLS_ONLY = `// Agent Watch: Read opens only the files of the skills in the work folder.
+const READ_SKILLS_ONLY = `// Cue: Read opens only the files of the skills in the work folder.
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
 let raw = "";
@@ -207,7 +207,7 @@ const skills = real(resolve(cwd, ".claude/skills"));
 const asked = real(resolve(cwd, String(input.tool_input?.file_path ?? "")));
 if (asked !== skills && !asked.startsWith(skills + sep)) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
-    permissionDecisionReason: "In Agent Watch tasks, Read opens only the cua-driver skill's files (.claude/skills/)." } }));
+    permissionDecisionReason: "In Cue tasks, Read opens only the cua-driver skill's files (.claude/skills/)." } }));
 }
 `;
 
@@ -261,7 +261,7 @@ export async function ensureDriverShim(): Promise<string | null> {
   const path = `${dir}/cua-driver`;
   const script = [
     "#!/bin/sh",
-    "# Agent Watch: the cua-driver its agents call, sent to the driver the app gives their tasks.",
+    "# Cue: the cua-driver its agents call, sent to the driver the app gives their tasks.",
     `exec '${LOCAL_DRIVER}' "$@"`,
     "",
   ].join("\n");

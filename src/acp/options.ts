@@ -221,7 +221,7 @@ export function learnOptions(kind: AgentKind) {
       await conn.request("initialize", {
         protocolVersion: 1,
         clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-        clientInfo: { name: "agent-watch", title: "Agent Watch", version: "0.1.0" },
+        clientInfo: { name: "cue", title: "Cue", version: "0.1.0" },
       }, 30_000);
       // Claude Code would start the MCP servers the person's own config names without strictMcpConfig.
       const params = kind === "claude" ? { cwd, mcpServers: [], _meta: { claudeCode: { options: { strictMcpConfig: true } } } }

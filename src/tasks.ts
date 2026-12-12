@@ -31,7 +31,7 @@ export interface Approval {
 const FLUSH_MS = 40;
 
 /** What the agent hears when the person hands the window back (the chat shows a note instead). */
-const HAND_BACK = "[Agent Watch] I took over the window you were using and now hand it back to you. It may have changed "
+const HAND_BACK = "[Cue] I took over the window you were using and now hand it back to you. It may have changed "
   + "while I had it: call claim_control once, look at it again before you act, then carry on with the task.";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -213,7 +213,7 @@ export class Task {
     await conn.request("initialize", {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      clientInfo: { name: "agent-watch", title: "Agent Watch", version: "0.1.0" },
+      clientInfo: { name: "cue", title: "Cue", version: "0.1.0" },
     }, 30_000);
     const params = await sessionParams(this.kind, cwd, this.tag ?? null);
     const session = await conn.request<{ sessionId: string; configOptions?: ConfigOption[] }>("session/new", params, 60_000);

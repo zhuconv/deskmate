@@ -1,4 +1,4 @@
-// The backend: today the agent-watch server (~/.local/share/agent-watch/server.py), on 127.0.0.1
+// The backend: today Cue's server (~/.local/share/agent-watch/server.py), on 127.0.0.1
 // under a random token that only this user can read.
 import { readFile } from "fs/promises";
 import { homedir } from "os";
