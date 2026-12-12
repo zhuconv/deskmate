@@ -254,6 +254,7 @@ async function pollState() {
       skew.set(Date.now() / 1000 - state.now);
     });
   } catch (error) {
+    if (api.isDown(error)) api.startBackend();
     problem.set(api.describe(error));
   }
   stateBusy = false;

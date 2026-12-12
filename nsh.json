@@ -31,7 +31,8 @@
         "/Users/zhuconv/.zenius/agents/node",
         "/Users/zhuconv/.local/bin/agy",
         "/bin/chmod",
-        "/Applications/CuaDriverLocal.app/Contents/MacOS/cua-driver-local"
+        "/Applications/CuaDriverLocal.app/Contents/MacOS/cua-driver-local",
+        "/usr/bin/python3"
       ],
       "env": [
         "DESKMATE_PORT",

@@ -2,6 +2,7 @@
 // under a random token that only this user can read.
 import { readFile } from "fs/promises";
 import { homedir } from "os";
+import { spawn, type ChildProcess } from "process";
 
 export interface Agent {
   id: string;
@@ -225,8 +226,43 @@ export async function windowInfo(pid: number, windowId: number, signal?: AbortSi
 /** What to tell the person when the backend can't be reached. */
 export function describe(error: unknown): string {
   const code = (error as { code?: string } | null)?.code;
-  if (code === "ENOENT") return "The backend hasn't run yet. Start it once from Raycast.";
   if (code === "ERR_ACCESS_DENIED") return "This app isn't allowed to reach the backend";
+  if (isDown(error)) {
+    return startFailed ? `The backend didn't start (${startFailed}). Its log: ~/${SERVER_LOG}` : "Starting the backend…";
+  }
   const message = error instanceof Error ? error.message : String(error);
-  return /refused|connect/i.test(message) ? "The backend isn't running. Start it from Raycast." : `Can't reach the backend: ${message}`;
+  return `Can't reach the backend: ${message}`;
+}
+
+/** Nothing answers on the backend's port, or it never ran (it makes the token when it first starts). */
+export function isDown(error: unknown): boolean {
+  if ((error as { code?: string } | null)?.code === "ENOENT") return true;
+  return /refused|connect/i.test(error instanceof Error ? error.message : String(error));
+}
+
+// ---- starting the backend ----
+// It quits after 15 minutes without a viewer and nothing starts it at login, so the app starts it when nothing
+// answers, as Raycast's command does, logging to the same file. Tests and the fake backend (DESKMATE_PORT) bring
+// their own.
+const SERVER_LOG = "Library/Logs/zenius-agent/deskmate-server.log";
+let server: ChildProcess | null = null;
+let startedAt = 0;
+let startFailed: string | null = null;
+
+export function startBackend(): void {
+  if (process.env.DESKMATE_PORT || server || Date.now() - startedAt < 10_000) return;
+  startedAt = Date.now();
+  startFailed = null;
+  const home = homedir();
+  try {
+    const child = spawn("/usr/bin/python3", [`${home}/.local/share/deskmate/server.py`, "--log", `${home}/${SERVER_LOG}`]);
+    server = child;
+    child.on("exit", (result) => {
+      if (server === child) server = null;
+      // 0: it quit after its idle time, and starts again when the app next finds it gone.
+      if (result.code) startFailed = `it exited with status ${result.code}`;
+    });
+  } catch (error) {
+    startFailed = error instanceof Error ? error.message : String(error);
+  }
 }
