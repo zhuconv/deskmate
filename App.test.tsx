@@ -28,7 +28,7 @@ const items = [
   { role: "tool", cua: true, name: "list_windows", what: "List windows of Expenses", id: "t2", status: "done", ms: 300, time: NOW - 54 },
   { role: "tool", cua: true, name: "get_window_state", what: "Look at window Expenses", id: "t3", status: "done", ms: 500, time: NOW - 53 },
   { role: "tool", cua: true, name: "click", what: "Click “Date”", id: "t4", status: "running", time: NOW - 50 },
-  { role: "_update", id: "t4", status: "unconfirmed", ms: 800 },
+  { role: "_update", id: "t4", status: "unconfirmed", ms: 800, detail: "The window did not report a change." },
   { role: "assistant", text: "Filled in, **not submitted yet**.", time: NOW - 10 },
 ];
 
@@ -86,6 +86,49 @@ test("shows the agents and the conversation, with reads folded and updates appli
   expect(texts).toContain("Unconfirmed");
   expect(texts).toContain("Thought for 4s");
   expect(texts.some((t) => t.includes("not submitted yet"))).toBe(true);
+  await app.press("text:Thought for 4s");
+  await app.waitFor("text:Fill date, category and amount in that order.");
+  await app.press("text:Looked at 2 things");
+  await app.waitFor("text:List windows of Expenses");
+  await app.press("text:Click “Date”");
+  await app.waitFor("text:Done, but the driver couldn't confirm the effect\nThe window did not report a change.");
+});
+
+test("step timings stay beside actions and thoughts have a quieter summary in both themes", async () => {
+  const app = await setUp();
+  await app.waitFor("text:Click “Date”");
+  for (const theme of ["light", "dark"] as const) {
+    await app.setColorScheme(theme);
+    const action = app.layout("text:Click “Date”")!;
+    const timing = app.layout("text:0.8s")!;
+    const gap = timing.x - (action.x + action.width);
+    expect(gap >= 0 && gap < timing.width).toBe(true);
+    const thought = app.spanStyle("text:Thought for 4s");
+    const summary = app.spanStyle("text:Look at the expense form first");
+    expect(thought.fontSize < app.spanStyle("text:Click “Date”").fontSize).toBe(true);
+    expect(thought.fontWeight > summary.fontWeight && thought.color !== summary.color).toBe(true);
+  }
+});
+
+test("terminal sessions show a compact footer and preserve a new task draft", async () => {
+  const app = await setUp();
+  await app.waitFor("text:Terminal session · View only");
+  expect(app.shows("id:composer")).toBe(false);
+  expect(app.shows("label:Send")).toBe(false);
+  await app.press("text:New task");
+  const heading = app.layout("text:Give an agent a task")!;
+  const send = app.layout("label:Send")!;
+  const canvas = app.layout("id:canvas")!;
+  const groupCenter = (heading.y + send.y + send.height) / 2;
+  expect(Math.abs(groupCenter - (canvas.y + canvas.height / 2)) < heading.height).toBe(true);
+  await app.type("id:composer", "Check the report");
+  await app.press("text:Fill in expense report");
+  await app.waitFor("text:Terminal session · View only");
+  expect(app.shows("id:model-pick")).toBe(false);
+  await app.press("text:New task");
+  await app.waitFor("id:composer");
+  expect(app.value("id:composer")).toBe("Check the report");
+  expect(app.enabled("label:Send")).toBe(true);
 });
 
 test("watches the agent's window, takes it over and hands it back", async () => {
@@ -100,7 +143,7 @@ test("watches the agent's window, takes it over and hands it back", async () => 
   expect(app.texts().filter((t) => t === "Take over").length).toBe(2);
   await app.press("id:live-card >> text:Take over");
   await app.waitFor("id:live-card >> text:Resume agent", { timeout: 5000 });
-  expect(app.texts().some((t) => t.startsWith("You have control of Expenses"))).toBe(true);
+  expect(app.texts()).toContain("You have control of Expenses · “Expense report”");
   expect(app.texts()).toContain("You have control. Claude waits.");
   await app.press("id:live-card >> text:Resume agent");
   await app.waitFor("id:live-card >> text:Take over", { timeout: 5000 });
@@ -119,6 +162,7 @@ test("asks the person who used the agent's window whether they take over, and le
   askingUntil = Date.now() + 9000;
   const app = await setUp();
   await app.waitFor("id:ask-continue", { timeout: 5000 });
+  expect(app.texts()).toContain("Claude · Paused");
   expect(app.texts().some((t) => t.startsWith("Claude paused: you used Expenses · “Expense report”. It goes on in "))).toBe(true);
   // The bar over the window asks the same.
   await app.press("id:live-card >> text:Watch");

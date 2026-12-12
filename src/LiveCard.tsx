@@ -2,12 +2,10 @@
 // Watch to bring that window to the front, and Take over / Resume agent to hold the agent back and give it back.
 import { effect, signal, View } from "nsh";
 import * as api from "./api";
-import { space, TextLabel, token } from "./obf/appearance";
+import { AgentMark, sessionState, taskState, type AgentState } from "./AgentStatus";
+import { sizeToken, space, TextLabel } from "./obf/appearance";
 import { ComposerContextBar } from "./obf/composer";
 import { Button } from "./obf/controls";
-import { Icon } from "./obf/icon";
-import { StatusDot } from "./obf/selection";
-import { Spinner } from "./obf/spinner";
 import { agentName } from "./format";
 import {
   actOnHeld, asksFor, currentAgent, currentControl, heldOn, liveState, serverHeld, shownKey, shownTask, takeOver, windowOfKey,
@@ -38,11 +36,11 @@ function useWindowInfo(target: () => { pid: number; windowId: number } | null) {
 const stripInset = () => space(3);
 
 /** The strip before the agent has used a window, or for a new task: where it works. */
-function PlainStrip(props: { who: string }) {
+function PlainStrip(props: { who: string; state: AgentState }) {
   return (
     <ComposerContextBar style={{ paddingHorizontal: stripInset() }}>
-      <Icon name="monitor" size={14} tone="muted" />
-      <TextLabel size={12} tone="secondary" style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
+      <AgentMark state={props.state} idleIcon="monitor" />
+      <TextLabel size={sizeToken("type.flow.support.fontSize")} tone="secondary" style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
         {props.who ? `This Mac · ${props.who}` : "This Mac"}
       </TextLabel>
     </ComposerContextBar>
@@ -60,6 +58,11 @@ export function LiveStrip() {
     const a = currentAgent();
     return a ? agentName(a) : "The agent";
   };
+  const state = (): AgentState => {
+    const t = task();
+    const agent = currentAgent();
+    return t ? taskState(t) : agent ? sessionState(agent) : "idle";
+  };
   const working = () => {
     const t = task();
     if (t) return t.state() === "working" || t.state() === "asking" || t.state() === "starting";
@@ -74,16 +77,21 @@ export function LiveStrip() {
   };
   // A task the app started can always be held back; a terminal's agent only on the patched driver.
   const canTakeOver = () => (task() ? working() : !!currentControl() && working());
-  const where = () => {
+  const windowName = () => {
     const i = info();
-    if (!i) return "a window";
-    return i.title ? `${i.app} · “${i.title}”` : i.app || "a window";
+    if (!i?.app) return i?.title ?? "";
+    return i.title ? `${i.app} · “${i.title}”` : i.app;
   };
-  const line = () => ask()
-    ? `${who()} paused: you used ${where()}. It goes on in ${asksFor(ask())} s unless you take over.`
-    : held()
-    ? `You have control of ${where()}. ${who()} waits until you press Resume agent.`
-    : working() ? `${who()} is working in ${where()}` : `${who()} isn't working now. It last worked in ${where()}.`;
+  const line = () => {
+    const pause = ask();
+    const where = windowName();
+    if (pause) return `${who()} paused: you used ${where || "its window"}. It goes on in ${asksFor(pause)} s unless you take over.`;
+    if (held()) return where ? `You have control of ${where}` : "You have control";
+    if (state() === "failed") return where ? `Task failed · ${where}` : "Task failed";
+    if (!working()) return where ? `Last window · ${where}` : `Last window used by ${who()}`;
+    const status = state() === "asking" ? "needs approval" : "is working";
+    return `${who()} ${status}${where ? " in " + where : ""}`;
+  };
   // Watch is for an agent at work; for one that stopped, the button only brings its last window forward.
   const watchLabel = () => (!working() && !held() ? "Show window" : isWatching(key()!) ? "Watching" : "Watch");
   const takeOverNow = () => {
@@ -95,40 +103,35 @@ export function LiveStrip() {
   const resumeNow = () => (task() ? task()!.resume() : void takeOver("release"));
   const problem = () => watchProblem(key()!);
   return (
-    <If when={key() && target()} else={<PlainStrip who={task() || currentAgent() ? who() : ""} />}>
-      <ComposerContextBar testID="live-card" label="The agent's window" style={{ paddingHorizontal: stripInset() }}>
-        <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+    <If when={key() && target()} else={<PlainStrip state={state()} who={task() || currentAgent() ? who() : ""} />}>
+      <ComposerContextBar testID="live-card" label="The agent's window"
+        style={{ paddingHorizontal: stripInset(), paddingVertical: space(1), flexDirection: ask() ? "column" : "row",
+          alignItems: ask() ? "stretch" : "center", gap: space(1) }}>
+        <View tooltip={problem() ?? line()} style={{ flexDirection: "row", alignItems: "center", minWidth: 0,
+          flex: ask() ? undefined : 1, gap: space(2) }}>
+          <AgentMark state={state()} idleIcon="monitor" />
+          <TextLabel size={sizeToken("type.flow.support.fontSize")} tone={problem() ? "danger" : "secondary"}
+            style={{ flex: 1, minWidth: 0, numberOfLines: 2, textOverflow: "ellipsis" }}>
+            {problem() ?? line()}
+          </TextLabel>
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", flexShrink: 0, gap: space(1) }}>
+          <Button label={watchLabel()} leadingIcon="eye" variant="quiet" size="xs"
+            disabled={watchPending(key()!)} onPress={() => { const k = key()!; void watch(k, () => windowOfKey(k)); }} />
           <If when={held()} else={
             <If when={ask()} else={
-              <If when={working()} else={<Icon name="monitor" size={14} tone="muted" />}>
-                <Spinner size={12} />
+              <If when={canTakeOver()}>
+                <Button label="Take over" leadingIcon="mouse-pointer-click" variant="quiet" size="xs" onPress={takeOverNow} />
               </If>
             }>
-              <Icon name="pause" size={14} tone="muted" />
+              <Button testID="ask-take-over" label="Take over" leadingIcon="mouse-pointer-click" variant="primary" size="xs" onPress={takeOverNow} />
+              <Button testID="ask-continue" label="Let it continue" leadingIcon="play" variant="quiet" size="xs"
+                onPress={() => { const h = ask(); if (h) void actOnHeld(h, "continue"); }} />
             </If>
           }>
-            <StatusDot size={7} color={token("color.status.warning.content")} />
+            <Button label="Resume agent" leadingIcon="play" variant="primary" size="xs" onPress={resumeNow} />
           </If>
         </View>
-        <TextLabel size={12} tone={problem() ? "danger" : "secondary"}
-          style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
-          {problem() ?? line()}
-        </TextLabel>
-        <Button label={watchLabel()} leadingIcon="eye" variant="quiet" size="xs"
-          disabled={watchPending(key()!)} onPress={() => { const k = key()!; void watch(k, () => windowOfKey(k)); }} />
-        <If when={held()} else={
-          <If when={ask()} else={
-            <If when={canTakeOver()}>
-              <Button label="Take over" leadingIcon="mouse-pointer-click" variant="quiet" size="xs" onPress={takeOverNow} />
-            </If>
-          }>
-            <Button testID="ask-take-over" label="Take over" leadingIcon="mouse-pointer-click" variant="primary" size="xs" onPress={takeOverNow} />
-            <Button testID="ask-continue" label="Let it continue" leadingIcon="play" variant="quiet" size="xs"
-              onPress={() => { const h = ask(); if (h) void actOnHeld(h, "continue"); }} />
-          </If>
-        }>
-          <Button label="Resume agent" leadingIcon="play" variant="primary" size="xs" onPress={resumeNow} />
-        </If>
       </ComposerContextBar>
     </If>
   );

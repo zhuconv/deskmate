@@ -1,55 +1,58 @@
-import { cleanup, mount, signal, View, type ViewRef } from "nsh";
+import { cleanup, mount, signal, View, type Signal, type ViewRef } from "nsh";
 import { TitleBar } from "nsh/base";
 import { isAvailable, Window } from "nsh/desktop";
-import { space, TextLabel, token, UiTheme } from "./src/obf/appearance";
+import { sizeToken, space, TextLabel, textRecipe, token, UiTheme } from "./src/obf/appearance";
 import { Composer, ComposerInput } from "./src/obf/composer";
-import { IconButton } from "./src/obf/controls";
-import { FlowBody } from "./src/obf/conversation";
+import { Button, IconButton } from "./src/obf/controls";
+import { FlowBody, flowSize, ToolCardSurface } from "./src/obf/conversation";
 import { ChatComposerQueue, ChatComposerQueueItem } from "./src/obf/flowChat";
+import { Icon } from "./src/obf/icon";
 import { IconCircleButton } from "./src/obf/iconCircleButton";
-import { ToolCard, toolGlyphs } from "./src/obf/toolCard";
-import { WorkbenchCanvas } from "./src/obf/workbench";
+import { WorkbenchCanvas, workbenchLayout } from "./src/obf/workbench";
 import { AGENT_LABELS, offeredKinds, type AgentKind } from "./src/acp/agents";
 import { LiveStrip } from "./src/LiveCard";
 import { ModelPicker } from "./src/ModelPicker";
 import { pickedKind } from "./src/acp/options";
-import { sessionStatus, Sidebar, taskStatus } from "./src/Sidebar";
-import { Transcript } from "./src/Transcript";
+import { AgentMark, sessionState, taskState, withStatus, type AgentState } from "./src/AgentStatus";
+import { Sidebar } from "./src/Sidebar";
+import { COLUMN, Transcript } from "./src/Transcript";
 import { agentName, sessionTitle } from "./src/format";
 import { appearance } from "./src/theme";
 import {
-  agentWindows, backendProblem, chatNote, choosingNew, currentAgent, newTask, serverNow, shownTask, startFollowing,
+  agentWindows, backendProblem, chatNote, choosingNew, currentAgent, newTask, shownAgent, shownTask, startFollowing,
 } from "./src/store";
 import { followFront } from "./src/watch";
-import type { Approval, PermissionOption } from "./src/tasks";
+import type { Approval } from "./src/tasks";
 import { WatchBar } from "./src/WatchBar";
 
-const COLUMN = 760;
-const TITLE_BAR = 44;
+const TITLE_BAR = workbenchLayout.topBarHeight;
 
 /** The canvas's title row: what is shown, and what its agent is doing. */
-function heading(): { title: string; detail: string } {
+function heading(): { title: string; detail: string; state: AgentState } {
   const task = shownTask();
   if (task) {
-    const status = taskStatus(task);
-    return { title: task.title(), detail: status ? `${task.agentName} · ${status}` : task.agentName };
+    const state = taskState(task);
+    return { title: task.title(), detail: withStatus(task.agentName, state), state };
   }
-  if (choosingNew()) return { title: "New task", detail: "" };
   const agent = currentAgent();
-  if (!agent) return { title: "Deskmate", detail: "" };
-  const name = agentName(agent);
-  const status = sessionStatus(agent, serverNow());
-  return { title: sessionTitle(agent), detail: status ? `${name} · ${status}` : name };
+  if (!agent) return { title: choosingNew() ? "New task" : "Deskmate", detail: "", state: "idle" };
+  const state = sessionState(agent);
+  return { title: sessionTitle(agent), detail: withStatus(agentName(agent), state), state };
 }
 
 function CanvasHeader() {
   return (
-    <TitleBar style={{ height: TITLE_BAR, flexShrink: 0, alignItems: "center", gap: space(2), paddingHorizontal: space(4) }}>
-      <TextLabel size={13} weight="600" style={{ flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
+    <TitleBar style={{ height: TITLE_BAR, flexShrink: 0, alignItems: "center", gap: space(3), paddingHorizontal: space(4),
+      backgroundColor: token("color.surface.scene"), borderBottomWidth: workbenchLayout.chromeBorderWidth,
+      borderBottomColor: token("color.border.subtle") }}>
+      <TextLabel style={{ ...textRecipe("type.heading.card"), flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
         {heading().title}
       </TextLabel>
       <If when={heading().detail}>
-        <TextLabel size={13} tone="muted" style={{ flexShrink: 0, numberOfLines: 1 }}>{heading().detail}</TextLabel>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: space(1), flexShrink: 0 }}>
+          <AgentMark state={heading().state} />
+          <TextLabel tone="secondary" style={textRecipe("type.flow.support")}>{heading().detail}</TextLabel>
+        </View>
       </If>
     </TitleBar>
   );
@@ -63,29 +66,49 @@ const OPTION_WORDS: Record<string, string> = {
 function ApprovalCard(props: { approval: () => Approval; onAnswer: (optionId: string | null) => void }) {
   const options = () => props.approval().options;
   return (
-    <ToolCard
-      action={`Needs your approval: ${props.approval().what}`}
-      summary={props.approval().detail || undefined}
-      status="pending_confirmation"
-      attention="prominent"
-      glyph={toolGlyphs.info}
-      actions={options().length
-        ? options().map((o: PermissionOption) => ({
-          key: o.optionId,
-          label: OPTION_WORDS[o.kind] ?? o.name,
-          intent: o.kind === "allow_once" ? "primary" as const : "auxiliary" as const,
-          onPress: () => props.onAnswer(o.optionId),
-        }))
-        : [{ key: "refuse", label: "Deny", onPress: () => props.onAnswer(null) }]}
-    />
+    <ToolCardSurface appearance="prominent">
+      <View style={{ flexDirection: "row", alignItems: "center", gap: space(2) }}>
+        <AgentMark state="asking" />
+        <TextLabel style={{ ...textRecipe("type.flow.control"), flex: 1, minWidth: 0 }}>
+          {`Needs your approval: ${props.approval().what}`}
+        </TextLabel>
+      </View>
+      <If when={props.approval().detail}>
+        <TextLabel tone="secondary" style={textRecipe("type.flow.support")}>{props.approval().detail}</TextLabel>
+      </If>
+      <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: space(2) }}>
+        <If when={options().length} else={<Button label="Deny" size="sm" onPress={() => props.onAnswer(null)} />}>
+          <Each of={options()} key={(option) => option.optionId}>
+            {(option) => (
+              <Button label={OPTION_WORDS[option().kind] ?? option().name} size="sm"
+                variant={option().kind === "allow_once" ? "primary" : "outline"}
+                leadingIcon={option().kind === "allow_once" ? "check" : undefined}
+                onPress={() => props.onAnswer(option().optionId)} />
+            )}
+          </Each>
+        </If>
+      </View>
+    </ToolCardSurface>
   );
 }
 
-function TaskComposer() {
-  const draft = signal("");
+function TerminalFooter() {
+  return (
+    <View style={{ gap: space(2) }}>
+      <View style={{ borderRadius: sizeToken("radius.lg"), backgroundColor: token("color.action.neutral.surface") }}>
+        <LiveStrip />
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space(1) }}>
+        <Icon name="terminal" size="xs" tone="muted" />
+        <TextLabel tone="muted" style={textRecipe("type.flow.meta")}>Terminal session · View only</TextLabel>
+      </View>
+    </View>
+  );
+}
+
+function TaskComposer(props: { draft: Signal<string>; kind: Signal<AgentKind | null> }) {
+  const { draft, kind } = props;
   const kinds = offeredKinds();
-  // The agent new tasks start: the one picked last (kept across launches once the picks load).
-  const kind = signal<AgentKind | null>(null);
   const newKind = () => kind() ?? pickedKind(kinds);
   const task = () => shownTask();
   const state = () => task()?.state();
@@ -105,7 +128,6 @@ function TaskComposer() {
   };
   const placeholder = () => {
     if (choosingNew()) return `What should ${AGENT_LABELS[newKind()]} do? Enter sends, Shift+Enter adds a line`;
-    if (!task()) return "Sessions started in a terminal are view-only here";
     if (state() === "failed" || state() === "ended") return "This agent has exited. Start a new task.";
     if (held()) return `Reply… sending gives the window back to ${task()!.agentName}`;
     return working() ? "Reply… it's working, so this waits for the turn to end" : "Reply…";
@@ -130,10 +152,8 @@ function TaskComposer() {
   // picker opens above the whole composer, its live strip included.
   const composerBox = signal<ViewRef | null>(null);
   const agentChoice = (
-    <If when={choosingNew() || !!task()}>
-      <ModelPicker task={() => (choosingNew() ? null : task())} kind={newKind} onKind={(next) => kind.set(next)} kinds={kinds}
-        anchor={composerBox} />
-    </If>
+    <ModelPicker task={() => (choosingNew() ? null : task())} kind={newKind} onKind={(next) => kind.set(next)} kinds={kinds}
+      anchor={composerBox} />
   );
   const editor = (
     <ComposerInput value={draft()} onChange={({ value }) => draft.set(value)} multiline submitBehavior="submit"
@@ -144,8 +164,8 @@ function TaskComposer() {
     <IconCircleButton
       icon={stopping() ? "stop" : "arrow-up"}
       variant={stopping() || canSend() ? "primary" : "subtle"}
-      size={28}
-      iconSize={14}
+      size={flowSize("metadataActionSize")}
+      iconSize={sizeToken("control.chatComposer.actionIconSize")}
       disabled={!stopping() && !canSend()}
       accessibilityLabel={stopping() ? "Stop" : "Send"}
       tooltip={stopping() ? "Stop this turn" : "Send"}
@@ -153,28 +173,37 @@ function TaskComposer() {
     />
   );
   return (
-    <View style={{ width: "100%", maxWidth: COLUMN, alignSelf: "center", gap: space(2), flexShrink: 0,
-      paddingHorizontal: space(6), paddingBottom: space(5) }}>
-      <If when={task()?.approval()}>
-        {(approval) => <ApprovalCard approval={approval} onAnswer={(id) => task()?.answer(id)} />}
-      </If>
-      <View ref={(view) => composerBox.set(view)}>
-        <Composer variant="chat" queue={queue} contextBar={strip} startActions={agentChoice} editor={editor}
-          endActions={sendOrStop} />
-      </View>
+    <View ref={(view) => composerBox.set(view)}>
+      <Composer variant="chat" queue={queue} contextBar={strip} startActions={agentChoice} editor={editor}
+        endActions={sendOrStop} />
     </View>
   );
 }
 
-/** A new task's canvas, as OpenBitFun's welcome: one line of what to do, one of how it goes. */
+// Keep the draft and agent choice when switching to a terminal, but unmount the input and picker.
+function ConversationFooter() {
+  const draft = signal("");
+  const kind = signal<AgentKind | null>(null);
+  return (
+    <View style={{ width: "100%", maxWidth: COLUMN, alignSelf: "center", gap: space(2), flexShrink: 0,
+      paddingHorizontal: space(6), paddingBottom: space(5) }}>
+      <If when={shownTask()?.approval()}>
+        {(approval) => <ApprovalCard approval={approval} onAnswer={(id) => shownTask()?.answer(id)} />}
+      </If>
+      <If when={choosingNew() || !!shownTask()} else={<If when={shownAgent()}><TerminalFooter /></If>}>
+        <TaskComposer draft={draft} kind={kind} />
+      </If>
+    </View>
+  );
+}
+
 function Welcome() {
   return (
-    <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", gap: space(2),
-      paddingHorizontal: space(6) }}>
-      <TextLabel size={22} weight="600" style={{ textAlign: "center" }}>Give an agent a task</TextLabel>
-      <TextLabel size={13} tone="secondary" style={{ textAlign: "center", maxWidth: 440 }}>
-        It works on this Mac through cua-driver. Watch brings its window to the front, and Take over holds it until you
-        hand it back.
+    <View style={{ alignItems: "center", gap: space(2), paddingHorizontal: space(6), paddingBottom: space(6) }}>
+      <TextLabel heading={1} style={{ ...textRecipe("type.flow.pageTitle"), textAlign: "center" }}>Give an agent a task</TextLabel>
+      <TextLabel tone="secondary" style={{ ...textRecipe("type.body.sm"), textAlign: "center",
+        maxWidth: sizeToken("control.askUser.descriptionMaxWidth") }}>
+        {"The agent works in the background on this Mac.\nUse Watch to follow along or Take over to pause it."}
       </TextLabel>
     </View>
   );
@@ -182,7 +211,8 @@ function Welcome() {
 
 function ChatView() {
   return (
-    <View style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: "column" }}>
+    <View style={{ flex: 1, minWidth: 0, minHeight: 0, flexDirection: "column",
+      justifyContent: choosingNew() ? "center" : "flex-start" }}>
       <If when={!shownTask() && !choosingNew() && chatNote()}>
         <View style={{ maxWidth: COLUMN, width: "100%", alignSelf: "center", paddingHorizontal: space(6), paddingTop: space(2) }}>
           <FlowBody tone="muted">{chatNote()}</FlowBody>
@@ -191,7 +221,7 @@ function ChatView() {
       <If when={choosingNew()} else={<Transcript />}>
         <Welcome />
       </If>
-      <TaskComposer />
+      <ConversationFooter />
     </View>
   );
 }
@@ -201,13 +231,14 @@ function Shell() {
   return (
     <View style={{ flex: 1, flexDirection: "row", minHeight: 0, backgroundColor: token("color.surface.workbench") }}>
       <Sidebar />
-      <WorkbenchCanvas floating insetTop={6} insetOutside={6} insetLeading={0} radius={12}
+      <WorkbenchCanvas floating insetTop={workbenchLayout.canvasInset} insetOutside={workbenchLayout.canvasInset}
+        insetLeading={0} radius={sizeToken("radius.lg")}
         fill={token("color.surface.scene")} border={token("color.border.subtle")} shadow={token("shadow.xs")}
         testID="canvas">
         <CanvasHeader />
         <If when={backendProblem()}>
           <View style={{ marginHorizontal: space(4), marginBottom: space(2), paddingHorizontal: space(3),
-            paddingVertical: space(2), borderRadius: 8, backgroundColor: token("color.status.warning.surface") }}>
+            paddingVertical: space(2), borderRadius: sizeToken("radius.md"), backgroundColor: token("color.status.warning.surface") }}>
             <FlowBody tone="warning">{backendProblem()}</FlowBody>
           </View>
         </If>

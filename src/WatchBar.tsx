@@ -1,14 +1,12 @@
 // While the person watches, a small bar floats under the agent's window, as zenius's "Watching <task>" strip:
 // what the agent is doing now, Take over / Resume agent, and Back to Deskmate. It never takes the focus,
 // so the agent's window stays the one in front.
-import { effect, View } from "nsh";
+import { computed, effect, View } from "nsh";
 import { displays, Window, type WindowRef } from "nsh/desktop";
 import type * as api from "./api";
-import { space, TextLabel, token, UiTheme } from "./obf/appearance";
+import { AgentMark, sessionState, taskState, type AgentState } from "./AgentStatus";
+import { sizeToken, space, TextLabel, token, UiTheme } from "./obf/appearance";
 import { Button } from "./obf/controls";
-import { Icon } from "./obf/icon";
-import { StatusDot } from "./obf/selection";
-import { Spinner } from "./obf/spinner";
 import { agentName, secs, sessionTitle } from "./format";
 import { appearance } from "./theme";
 import {
@@ -44,7 +42,7 @@ interface Seen {
   name: string;
   agent: string;
   now: string;
-  working: boolean;
+  state: AgentState;
   held: boolean;
   canTakeOver: boolean;
   /** The person used the window while the agent worked: it waits for their answer. */
@@ -65,9 +63,10 @@ function seen(w: Watching): Seen | null {
     const working = state === "working" || state === "asking" || state === "starting";
     const h = heldOn(w.pid, w.windowId);
     return {
-      name: t.title(), agent: t.agentName, working, held: t.held(), canTakeOver: working,
+      name: t.title(), agent: t.agentName, state: taskState(t), held: t.held(), canTakeOver: working,
       ask: working && !t.held() && h?.state === "asking" ? h : null,
       now: t.held() ? `You have control. ${t.agentName} waits.`
+        : state === "failed" ? "Task failed"
         : working ? doing(t.live(), localNow(), lastThoughtTitle(t.items())) : stopped(t.agentName),
       takeOver: () => t.takeOver(), resume: () => t.resume(),
     };
@@ -81,7 +80,7 @@ function seen(w: Watching): Seen | null {
   const held = h?.state === "person" || h?.state === "handed_off" || (here && serverHeld());
   const ask = !held && h?.state === "asking" ? h : null;
   return {
-    name: sessionTitle(a), agent: agentName(a), working: !!live, held, canTakeOver: here && !!live && !!currentControl(), ask,
+    name: sessionTitle(a), agent: agentName(a), state: held ? "held" : sessionState(a), held, canTakeOver: here && !!live && !!currentControl(), ask,
     now: held ? `You have control. ${agentName(a)} waits.` : !here ? "" : live ? doing(live, serverNow(), null) : stopped(agentName(a)),
     takeOver: () => void (ask ? actOnHeld(ask, "take") : takeOver("take")),
     resume: () => void (h && !here ? actOnHeld(h, "release") : takeOver("release")),
@@ -107,72 +106,40 @@ function doing(live: api.Live | null, now: number, thought: string | null): stri
 }
 
 function Bar(props: { watch: () => Watching }) {
-  const s = () => seen(props.watch());
-  return (
-    <If when={s()?.ask} else={<WatchingStrip s={s} />}>
-      {(ask) => <Asking s={s} ask={ask} />}
-    </If>
-  );
-}
-
-/** The person used the agent's window while it worked: it waits for their answer, and goes on by itself once they
- * stop using the window for a few seconds. */
-function Asking(props: { s: () => Seen | null; ask: () => api.Held }) {
+  const s = computed(() => seen(props.watch()));
+  const ask = () => s()?.ask ?? null;
   return (
     <View style={{
       flex: 1, flexDirection: "row", alignItems: "center", gap: space(3), paddingLeft: space(4), paddingRight: space(2),
-      borderRadius: 12, borderWidth: 1, borderColor: token("color.border.subtle"), backgroundColor: token("color.surface.scene"),
+      borderRadius: sizeToken("radius.lg"), borderWidth: sizeToken("border.width.default"),
+      borderColor: token("color.border.subtle"), backgroundColor: token("color.surface.scene"),
     }}>
-      <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-        <Icon name="pause" size={14} tone="muted" />
-      </View>
-      <View testID="watch-ask" style={{ flex: 1, minWidth: 0, gap: 1 }}>
-        <TextLabel size={12} weight="600" style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>
-          {`${props.s()?.agent ?? "The agent"} paused: you used its window`}
+      <AgentMark state={ask() ? "paused" : s()?.state ?? "idle"} idleIcon="monitor" />
+      <View testID={ask() ? "watch-ask" : undefined} style={{ flex: 1, minWidth: 0, gap: sizeToken("layout.field.labelGap") }}>
+        <TextLabel size={sizeToken("type.flow.support.fontSize")} weight={sizeToken("type.label.selected.fontWeight")}
+          style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>
+          {ask() ? `${s()?.agent ?? "The agent"} paused: you used its window` : `Watching ${s()?.name ?? ""}`}
         </TextLabel>
-        <TextLabel size={11} tone="muted" style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>
-          {`It goes on in ${asksFor(props.ask())} s unless you take over`}
+        <TextLabel size={sizeToken("type.flow.meta.fontSize")} tone="muted" style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>
+          {ask() ? `It goes on in ${asksFor(ask())} s unless you take over` : s()?.now ?? ""}
         </TextLabel>
       </View>
-      <Button label="Take over" leadingIcon="mouse-pointer-click" variant="primary" size="sm" onPress={() => props.s()?.takeOver()} />
-      <Button label="Let it continue" leadingIcon="play" variant="quiet" size="sm" onPress={() => void actOnHeld(props.ask(), "continue")} />
-      <View accessibilityElementsHidden style={{ width: 1, height: 20, flexShrink: 0, backgroundColor: token("color.border.subtle") }} />
-      <Button label="Back" leadingIcon="arrow-left" variant="quiet" size="sm" onPress={back} />
-    </View>
-  );
-}
-
-function WatchingStrip(props: { s: () => Seen | null }) {
-  const s = props.s;
-  return (
-    <View style={{
-      flex: 1, flexDirection: "row", alignItems: "center", gap: space(3), paddingLeft: space(4), paddingRight: space(2),
-      borderRadius: 12, borderWidth: 1, borderColor: token("color.border.subtle"), backgroundColor: token("color.surface.scene"),
-    }}>
-      {/* The same marks as the sidebar and the composer's strip: working, held by you, or stopped. */}
-      <View style={{ width: 14, height: 14, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+      <If when={ask()} else={
         <If when={s()?.held} else={
-          <If when={s()?.working} else={<Icon name="monitor" size={14} tone="muted" />}>
-            <Spinner size={12} />
+          <If when={s()?.canTakeOver}>
+            <Button label="Take over" leadingIcon="mouse-pointer-click" variant="quiet" size="sm" onPress={() => s()?.takeOver()} />
           </If>
         }>
-          <StatusDot size={7} color={token("color.status.warning.content")} />
-        </If>
-      </View>
-      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-        <TextLabel size={12} weight="600" style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>
-          {`Watching ${s()?.name ?? ""}`}
-        </TextLabel>
-        <TextLabel size={11} tone="muted" style={{ numberOfLines: 1, textOverflow: "ellipsis" }}>{s()?.now ?? ""}</TextLabel>
-      </View>
-      <If when={s()?.held} else={
-        <If when={s()?.canTakeOver}>
-          <Button label="Take over" leadingIcon="mouse-pointer-click" variant="quiet" size="sm" onPress={() => s()?.takeOver()} />
+          <Button label="Resume agent" leadingIcon="play" variant="primary" size="sm" onPress={() => s()?.resume()} />
         </If>
       }>
-        <Button label="Resume agent" leadingIcon="play" variant="primary" size="sm" onPress={() => s()?.resume()} />
+        {(pause) => <>
+          <Button label="Take over" leadingIcon="mouse-pointer-click" variant="primary" size="sm" onPress={() => s()?.takeOver()} />
+          <Button label="Let it continue" leadingIcon="play" variant="quiet" size="sm" onPress={() => void actOnHeld(pause(), "continue")} />
+        </>}
       </If>
-      <View accessibilityElementsHidden style={{ width: 1, height: 20, flexShrink: 0, backgroundColor: token("color.border.subtle") }} />
+      <View accessibilityElementsHidden style={{ width: sizeToken("border.width.default"), height: space(5),
+        flexShrink: 0, backgroundColor: token("color.border.subtle") }} />
       <Button label="Back" leadingIcon="arrow-left" variant="quiet" size="sm" onPress={back} />
     </View>
   );

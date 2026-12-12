@@ -34,9 +34,17 @@ live("chat, a long scroll, then Watch, Take over and Resume agent", async () => 
   await app.window("watch-bar").screenshot(`${SHOTS}/3-watch-bar.png`);
   console.log(`watch bar: ${JSON.stringify(app.window("watch-bar").state()?.bounds)}`);
 
-  // Take over is offered while the agent works; the fake one rests a moment between turns.
-  await app.waitFor("id:live-card >> text:Take over", { timeout: 15000 });
-  await app.press("id:live-card >> text:Take over");
+  // Take over is offered while the agent works. The fake one rests 0.2–0.6 s between steps, and a press takes up to
+  // about 0.75 s here, so the button can go between the wait and the press: then wait for the next step and press again.
+  for (let tries = 1; ; tries++) {
+    await app.waitFor("id:live-card >> text:Take over", { timeout: 15000 });
+    try {
+      await app.press("id:live-card >> text:Take over");
+      break;
+    } catch (error) {
+      if (tries >= 5) throw error;
+    }
+  }
   await app.waitFor("id:live-card >> text:Resume agent", { timeout: 5000 });
   await app.wait(800);
   await app.screenshot(`${SHOTS}/4-taken-over.png`);

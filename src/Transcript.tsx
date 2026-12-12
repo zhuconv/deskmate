@@ -2,57 +2,144 @@
 import { computed, List, View } from "nsh";
 import { TextView } from "nsh/base";
 import type { Item } from "./api";
-import { space, token } from "./obf/appearance";
-import { FlowBody, TurnNotice, UserMessageSurface } from "./obf/conversation";
-import { ExploreGroup, ThinkingBlock } from "./obf/flowChat";
-import { ToolCard, toolGlyphs } from "./obf/toolCard";
+import { AgentMark } from "./AgentStatus";
+import { sizeToken, space, textRecipe, TextLabel, token } from "./obf/appearance";
+import { ScrollArea } from "./obf/content";
+import {
+  FlowBody, FlowDisclosureRow, FlowRowIconSlot, flowSize, flowTranscriptRowStyle, ToolCardDetails, TurnNotice, UserMessageSurface,
+} from "./obf/conversation";
+import { ExploreGroup } from "./obf/flowChat";
+import { Icon, type LibraryIconName } from "./obf/icon";
+import { StatusPill } from "./obf/selection";
 import { outcome, secs, STATUS_WORDS, toolStatus } from "./format";
 import { isOpen, rowNow, rows, toggleOpen, type Row } from "./store";
 
-const COLUMN = 760;
+export const COLUMN = 760;
 // A recycled row can be asked for its old kind's fields for a moment while it changes kind.
 const EMPTY: Item = { role: "note", text: "" };
 
+// Both session sources supply the short tool name. Never infer the action from its displayed text.
+const stepIcons: Record<string, LibraryIconName> = {
+  list_windows: "layers", list_apps: "layout-grid", launch_app: "external-link", bring_to_front: "floating-window",
+  get_window_state: "eye", get_desktop_state: "monitor", get_browser_state: "eye", get_accessibility_tree: "list",
+  browser_navigate: "globe", browser_prepare: "browser", page: "book-open", zoom: "search", verify_state: "check-circle",
+  click: "mouse-pointer-click", double_click: "mouse-pointer-click", right_click: "mouse-pointer-click",
+  browser_click: "mouse-pointer-click", move_cursor: "mouse-pointer", browser_pointer: "mouse-pointer", drag: "mouse-pointer",
+  type_text: "keyboard", browser_type: "keyboard", set_value: "edit", hotkey: "command", press_key: "keyboard",
+  invoke_menu: "menu", scroll: "swap", clipboard_read: "clipboard-paste", clipboard_write: "copy",
+  run_script: "code", run_steps: "list-todo", check_permissions: "shield-check",
+  Read: "file-text", view_file: "file-text", Edit: "edit", MultiEdit: "edit", Write: "edit",
+  Grep: "search", Glob: "search", ToolSearch: "search", WebSearch: "search", WebFetch: "globe",
+  LS: "folder", list_dir: "folder", grep_search: "search", find_by_name: "search",
+};
+
+function Chevron(props: { expanded: boolean }) {
+  return <Icon name={props.expanded ? "chevron-down" : "chevron-right"} size="xs" tone="muted" />;
+}
+
+// A new event can arrive just before the next clock tick.
+const elapsed = (since: number) => secs(Math.max(0, rowNow() - since) * 1000);
+
 function Step(props: { item: () => Item | undefined; rowKey: string }) {
   const it = () => props.item() ?? EMPTY;
-  const failed = () => it().status === "failed";
-  const details = () => [it().detail, it().tip && it().tip !== it().what ? it().tip : ""].filter(Boolean).join("\n");
+  const label = () => it().what || it().name || "?";
+  const failed = () => toolStatus(it().status) === "error";
+  const running = () => toolStatus(it().status) === "running";
+  const duration = () => {
+    const { time, ms } = it();
+    if (running()) return time ? elapsed(time) : "";
+    return (ms ?? 0) < 100 ? "" : secs(ms);
+  };
+  const details = computed(() => {
+    const { detail, tip, what } = it();
+    return [detail, tip !== what ? tip : ""].filter(Boolean).join("\n");
+  });
+  const expanded = () => !!details() && isOpen(props.rowKey);
   return (
-    <ToolCard
-      action={it().what || it().name || "?"}
-      status={toolStatus(it().status)}
-      statusLabel={it().status === "running" && it().time ? secs((rowNow() - (it().time ?? 0)) * 1000) : undefined}
-      outcome={outcome(it().status)}
-      glyph={it().cua ? toolGlyphs.window : toolGlyphs.terminal}
-      trailing={<FlowBody tone="muted">{it().status === "running" || (it().ms ?? 0) < 100 ? "" : secs(it().ms)}</FlowBody>}
-      detailsAvailable={!!details()}
-      isExpanded={isOpen(props.rowKey)}
-      onExpandedChange={() => toggleOpen(props.rowKey)}
-      error={failed() && it().detail ? it().detail : undefined}
-    >
-      <If when={details() && !failed()}>
-        <FlowBody tone="muted">{`${STATUS_WORDS[it().status ?? "done"]}${details() ? "\n" + details() : ""}`}</FlowBody>
+    <View>
+      <FlowDisclosureRow label={label()} expanded={expanded()}
+        onPress={details() ? () => toggleOpen(props.rowKey) : undefined}
+        style={flowTranscriptRowStyle(space(6), !!details())}>
+        <If when={running() || failed()} else={
+          <Icon name={stepIcons[it().name ?? ""] ?? (it().cua ? "floating-window" : "terminal")} size="sm" tone="muted"
+            style={{ transform: it().name === "scroll" ? [{ rotate: "90deg" }] : undefined }} />
+        }>
+          <AgentMark state={running() ? "working" : "failed"} />
+        </If>
+        <TextLabel tone={failed() ? "danger" : "default"}
+          style={{ ...textRecipe("type.flow.control"), minWidth: 0, flexShrink: 1 }}>{label()}</TextLabel>
+        <If when={duration()}>
+          <TextLabel tone="muted" style={{ ...textRecipe("type.flow.meta"), fontVariant: ["tabular-nums"] }}>
+            {duration()}
+          </TextLabel>
+        </If>
+        <If when={outcome(it().status)}>
+          {(result) => <StatusPill label={result().label} tone={result().tone} style={{ alignSelf: "center" }} />}
+        </If>
+        <If when={details()}><Chevron expanded={expanded()} /></If>
+      </FlowDisclosureRow>
+      <If when={expanded()}>
+        <ToolCardDetails style={{ marginLeft: flowSize("rowIconSize") + space(2), marginVertical: space(1) }}>
+          <FlowBody tone={failed() ? "danger" : "secondary"}>
+            {failed() ? details() : `${STATUS_WORDS[it().status ?? "done"]}\n${details()}`}
+          </FlowBody>
+        </ToolCardDetails>
       </If>
-    </ToolCard>
+    </View>
   );
 }
 
-function Thought(props: { item: () => Item | undefined; rowKey: string }) {
+function Thought(props: { item: () => Item | undefined; rowKey: string; liveLabel?: string }) {
   const it = () => props.item() ?? EMPTY;
-  // A thought still being written counts on from its first words.
-  const label = () => (it().open ? `Thinking ${secs((rowNow() - (it().time ?? rowNow())) * 1000)}`
+  const streaming = () => !!props.liveLabel || !!it().open;
+  const label = () => props.liveLabel ?? (it().open ? `Thinking ${elapsed(it().time ?? rowNow())}`
     : (it().ms ?? 0) >= 100 ? `Thought for ${secs(it().ms)}` : "Thought");
+  const summary = () => props.liveLabel ? "" : it().text ? it().title : "Only its time was recorded";
+  const expanded = () => !!it().text && isOpen(props.rowKey);
   return (
-    <ThinkingBlock
-      label={label()}
-      status={it().text ? it().title : "Only its time was recorded"}
-      reasoningKind="summary"
-      streaming={!!it().open}
-      expanded={isOpen(props.rowKey) && !!it().text}
-      onToggle={() => toggleOpen(props.rowKey)}
-    >
-      <FlowBody tone="secondary">{it().text}</FlowBody>
-    </ThinkingBlock>
+    <View>
+      <FlowDisclosureRow label={label()} accessibilityHint={summary()} expanded={expanded()}
+        onPress={it().text ? () => toggleOpen(props.rowKey) : undefined}
+        style={flowTranscriptRowStyle(sizeToken("control.iconButton.xsSize"), !!it().text)}>
+        <FlowRowIconSlot size={flowSize("rowIconSize")}>
+          <If when={streaming()} else={<If when={it().text}><Chevron expanded={expanded()} /></If>}>
+            <AgentMark state="working" />
+          </If>
+        </FlowRowIconSlot>
+        <TextLabel tone="secondary" style={{ ...textRecipe("type.label.sm"), fontVariant: ["tabular-nums"] }}>
+          {label()}
+        </TextLabel>
+        <If when={summary()}>
+          <TextLabel style={{ ...textRecipe("type.flow.support"), color: token("color.content.caption"),
+            minWidth: 0, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>{summary()}</TextLabel>
+        </If>
+        <If when={streaming() && it().text}><Chevron expanded={expanded()} /></If>
+      </FlowDisclosureRow>
+      <If when={expanded()}>
+        <ToolCardDetails style={{ marginLeft: flowSize("rowIconSize") + space(2), marginVertical: space(1) }}>
+          <If when={streaming()} else={<FlowBody tone="secondary">{it().text}</FlowBody>}>
+            <ScrollArea edgeFade style={{ maxHeight: flowSize("rowIconSize") * 9 }}>
+              <FlowBody tone="secondary">{it().text}</FlowBody>
+            </ScrollArea>
+          </If>
+        </ToolCardDetails>
+      </If>
+    </View>
+  );
+}
+
+function Answer(props: { markdown: string }) {
+  return (
+    <TextView markdown={props.markdown} selectable styles={{
+      paragraph: { ...textRecipe("type.flow.body"), color: token("color.content.primary") },
+      // NSH draws top/left on the grid and right/bottom on each cell. Keep only the row separators.
+      tableGrid: { width: "fit-content", maxWidth: "100%", borderTopWidth: 0, borderLeftWidth: 0 },
+      tableHead: { backgroundColor: token("color.surface.subtle") },
+      tableCell: { ...textRecipe("type.body.sm"), color: token("color.content.primary"),
+        paddingHorizontal: space(2), paddingVertical: space(1), borderRightWidth: 0,
+        borderBottomWidth: sizeToken("border.width.default"), borderBottomColor: token("color.border.subtle") },
+      tableHeaderCell: { ...textRecipe("type.label.sm"), color: token("color.content.secondary") },
+    }} />
   );
 }
 
@@ -76,7 +163,8 @@ function RowView(props: { row: () => Row }) {
   };
   const key = () => props.row().key;
   return (
-    <View style={{ width: "100%", maxWidth: COLUMN, alignSelf: "center", paddingHorizontal: space(6), paddingVertical: space(1) }}>
+    <View style={{ width: "100%", maxWidth: COLUMN, alignSelf: "center", paddingHorizontal: space(6),
+      paddingVertical: kind() === "assistant" || kind() === "user" || kind() === "note" ? space(2) : 0 }}>
       {kind() === "user" ? (
         <View style={{ paddingTop: space(4) }}>
           <UserMessageSurface>
@@ -84,7 +172,7 @@ function RowView(props: { row: () => Row }) {
           </UserMessageSurface>
         </View>
       ) : kind() === "assistant" ? (
-        <TextView markdown={item().text ?? ""} selectable styles={{ paragraph: { color: token("color.content.primary") } }} />
+        <Answer markdown={item().text ?? ""} />
       ) : kind() === "thinking" ? (
         <Thought item={item} rowKey={key()} />
       ) : kind() === "tool" ? (
@@ -96,18 +184,14 @@ function RowView(props: { row: () => Row }) {
           onExpandedChange={() => toggleOpen(key())}
           streaming={group().some((i) => i.status === "running")}
         >
-          <View style={{ gap: space(1) }}>
+          <View>
             <Each of={group()} key={(i) => i.id ?? i.time ?? 0}>
               {(i) => <Step item={i} rowKey={`${key()}:${i().id}`} />}
             </Each>
           </View>
         </ExploreGroup>
       ) : kind() === "live" ? (
-        <ThinkingBlock
-          label={`${liveLabel()} ${secs((rowNow() - since()) * 1000)}`}
-          streaming
-          mountContent={false}
-        />
+        <Thought item={item} rowKey={key()} liveLabel={`${liveLabel()} ${elapsed(since())}`} />
       ) : (
         <TurnNotice tone="muted" title={item().text ?? ""} />
       )}
@@ -122,7 +206,7 @@ export function Transcript() {
       keyExtractor={(row) => row.key}
       initialScrollAtEnd
       maintainVisibleContentPosition={{ autoscrollToBottomThreshold: 120 }}
-      estimatedItemSize={40}
+      estimatedItemSize={space(8)}
       contentStyle={{ paddingVertical: space(4) }}
       style={{ flex: 1, minHeight: 0 }}
       testID="transcript"

@@ -13,6 +13,7 @@ withAgent("sends a task, shows its thinking and steps, asks before a click, then
   expect(has(asking, "Fill in the date on the expense form")).toBe(true);
   expect(has(asking, "Look at window")).toBe(true);
   expect(has(asking, "Needs approval")).toBe(true);
+  await app.waitFor("id:live-card >> text:Test agent needs approval in Expenses");
   await app.press("text:Allow");
   await app.waitUntil(() => has(app.texts(), "not submitted yet"), { timeout: 15000 });
   const done = app.texts();
@@ -20,6 +21,10 @@ withAgent("sends a task, shows its thinking and steps, asks before a click, then
   expect(has(done, "Unconfirmed")).toBe(true);
   expect(has(done, "Thought for")).toBe(true);
   expect(has(done, "Needs your approval")).toBe(false);
+  await app.waitFor("text:2026-12-08");
+  const field = app.layout("text:Field")!;
+  const value = app.layout("text:2026-12-08")!;
+  expect(value.x + value.width - field.x < app.layout("id:live-card")!.width / 2).toBe(true);
   // The agent is done for now: the window it looked at goes back to the driver, which shrinks it to its old frame.
   await app.waitUntil(() => givenBack(app).length === 1, { timeout: 5000 });
   expect(givenBack(app)[0].pid).toBe(4242);
@@ -97,7 +102,7 @@ withAgent("takes the window over mid-turn, then a message hands it back", async 
   await app.waitUntil(() => givenBack(app).length === 1, { timeout: 5000 });
   // Stopped: the card and the bar say so, and the card only offers the window.
   await app.waitFor("id:live-card >> text:Show window", { timeout: 5000 });
-  expect(has(app.texts(), "Test agent isn't working now. It last worked in Expenses.")).toBe(true);
+  expect(app.texts()).toContain("Last window · Expenses");
   expect(has(app.texts(), "Test agent isn't working now. This is the window it last used.")).toBe(true);
   await app.press("text:Back");
   await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("api/watch") && JSON.parse(r.body ?? "{}").seconds === 0));

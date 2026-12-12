@@ -3,70 +3,26 @@
 import { View, type JSX } from "nsh";
 import { TitleBar } from "nsh/base";
 import type { Agent } from "./api";
-import { space, TextLabel, token } from "./obf/appearance";
+import { AgentMark, sessionState, taskState, withStatus, type AgentState } from "./AgentStatus";
+import { sizeToken, space, TextLabel, token } from "./obf/appearance";
 import { ScrollArea } from "./obf/content";
 import { Icon } from "./obf/icon";
 import { NavigationHeading, NavigationItem, NavigationLabel } from "./obf/navigation";
 import { StatusDot } from "./obf/selection";
-import { Spinner } from "./obf/spinner";
+import { workbenchLayout } from "./obf/workbench";
 import { ago, agentName, sessionTitle } from "./format";
 import {
-  agentList, backendProblem, choosingNew, currentSelection, liveState, localNow, pickAgent, pickNew, pickTask, serverHeld,
-  serverNow, shownAgent,
+  agentList, backendProblem, choosingNew, currentSelection, localNow, pickAgent, pickNew, pickTask, serverNow, shownAgent,
 } from "./store";
-import { taskList, type Task, type TaskState } from "./tasks";
+import { taskList, type Task } from "./tasks";
 
-export const SIDEBAR_WIDTH = 240;
+export const SIDEBAR_WIDTH = workbenchLayout.navMediumWidth;
 const inset = () => space(2);
-
-/** A terminal session's state: the one on show by its live state, as the composer's strip says it; the others by
- * their last activity, as the server lists them. */
-function agentState(a: Agent, now: number): "busy" | "ended" | "idle" {
-  if (a.ended) return "ended";
-  if (shownAgent() === a.id) return liveState() ? "busy" : "idle";
-  return a.busy && now - a.busy < 60 ? "busy" : "idle";
-}
-
-const TASK_WORDS: Record<TaskState, string> = {
-  starting: "Starting", working: "Working", asking: "Needs approval", idle: "", failed: "Failed", ended: "Ended",
-};
-
-/** What a task's agent is doing, in a few words: nothing while it waits for the next message. */
-export function taskStatus(t: Task): string {
-  return t.held() ? "You have control" : TASK_WORDS[t.state()];
-}
-
-/** What a terminal session's agent is doing, the same way. */
-export function sessionStatus(a: Agent, now: number): string {
-  if (shownAgent() === a.id && serverHeld()) return "You have control";
-  const state = agentState(a, now);
-  return state === "busy" ? "Working" : state === "ended" ? "Ended" : "";
-}
-
-const withStatus = (name: string, status: string) => (status ? `${name} · ${status}` : name);
-
-type Mark = "busy" | "asking" | "held" | "failed" | "rest";
-
-/** A row's leading mark: a spinner while the agent works, a dot when it needs you, else the row's icon. */
-function Leading(props: { mark: Mark; icon: string }) {
-  return (
-    <If when={props.mark === "busy"} else={
-      <If when={props.mark === "rest"} else={
-        <StatusDot size={7} pulse={props.mark === "asking"}
-          color={token(props.mark === "failed" ? "color.status.danger.content" : "color.status.warning.content")} />
-      }>
-        <Icon name={props.icon} size={14} tone="muted" />
-      </If>
-    }>
-      <Spinner size={12} />
-    </If>
-  );
-}
 
 function Row(props: {
   label: string;
   state: string;
-  mark: Mark;
+  mark: AgentState;
   icon: string;
   when: string;
   dim: boolean;
@@ -79,10 +35,10 @@ function Row(props: {
       tooltip={props.state ? `${props.label}\n${props.state}` : props.label}
       selected={props.selected}
       onPress={props.onPress}
-      leading={<Leading mark={props.mark} icon={props.icon} />}
+      leading={<AgentMark state={props.mark} idleIcon={props.icon} />}
       endContent={
         <If when={props.when}>
-          <TextLabel size={11} tone="muted" style={{ flexShrink: 0, fontVariant: ["tabular-nums"] }}>{props.when}</TextLabel>
+          <TextLabel size={sizeToken("type.flow.meta.fontSize")} tone="muted" style={{ flexShrink: 0, fontVariant: ["tabular-nums"] }}>{props.when}</TextLabel>
         </If>
       }
     >
@@ -93,11 +49,7 @@ function Row(props: {
 
 function TaskRow(props: { task: () => Task }) {
   const t = () => props.task();
-  const state = () => t().state();
-  const mark = (): Mark => t().held() ? "held"
-    : state() === "working" || state() === "starting" ? "busy"
-    : state() === "asking" ? "asking"
-    : state() === "failed" ? "failed" : "rest";
+  const state = () => taskState(t());
   const selected = () => {
     const s = currentSelection();
     return s.kind === "task" && s.id === t().id;
@@ -105,10 +57,10 @@ function TaskRow(props: { task: () => Task }) {
   return (
     <Row
       label={t().title()}
-      state={withStatus(t().agentName, taskStatus(t()))}
-      mark={mark()}
+      state={withStatus(t().agentName, state())}
+      mark={state()}
       icon="message-circle"
-      when={mark() === "busy" ? "" : ago(localNow() - t().activeAt())}
+      when={state() === "working" || state() === "starting" ? "" : ago(localNow() - t().activeAt())}
       dim={state() === "ended" || state() === "failed"}
       selected={selected()}
       onPress={() => pickTask(t().id)}
@@ -118,14 +70,14 @@ function TaskRow(props: { task: () => Task }) {
 
 function AgentRow(props: { agent: () => Agent }) {
   const a = () => props.agent();
-  const state = () => agentState(a(), serverNow());
+  const state = () => sessionState(a());
   return (
     <Row
       label={sessionTitle(a())}
-      state={withStatus(agentName(a()), sessionStatus(a(), serverNow()))}
-      mark={shownAgent() === a().id && serverHeld() ? "held" : state() === "busy" ? "busy" : "rest"}
+      state={withStatus(agentName(a()), state())}
+      mark={state()}
       icon="terminal"
-      when={state() === "busy" || !a().busy ? "" : ago(serverNow() - (a().busy ?? 0))}
+      when={state() === "working" || !a().busy ? "" : ago(serverNow() - (a().busy ?? 0))}
       dim={state() === "ended"}
       selected={shownAgent() === a().id}
       onPress={() => pickAgent(a().id)}
@@ -135,7 +87,7 @@ function AgentRow(props: { agent: () => Agent }) {
 
 function Section(props: { title: string; children?: JSX.Element }) {
   return (
-    <View role="group" accessibilityLabel={props.title} style={{ gap: 2 }}>
+    <View role="group" accessibilityLabel={props.title} style={{ gap: sizeToken("layout.navigationPanel.scrollbarGap") }}>
       <NavigationHeading label={props.title} />
       {props.children}
     </View>
@@ -146,14 +98,14 @@ function Section(props: { title: string; children?: JSX.Element }) {
 function Foot() {
   const problem = () => backendProblem();
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space(2), height: 40, flexShrink: 0,
-      marginHorizontal: inset(), paddingHorizontal: space(2), borderTopWidth: 1, borderTopColor: token("color.border.subtle") }}>
-      <Icon name="monitor" size={14} tone="muted" />
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space(2), height: sizeToken("layout.navigationPanel.footerHeight"), flexShrink: 0,
+      marginHorizontal: inset(), paddingHorizontal: space(2), borderTopWidth: sizeToken("border.width.default"), borderTopColor: token("color.border.subtle") }}>
+      <Icon name="monitor" size="sm" tone="muted" />
       <NavigationLabel muted>This Mac</NavigationLabel>
       <View tooltip={problem() ?? "The local server is running"}
         accessibilityLabel={problem() ? "Local server not running" : "Local server running"}
-        style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center" }}>
-        <StatusDot size={7} color={token(problem() ? "color.status.warning.content" : "color.status.success.content")} />
+        style={{ width: space(4), height: space(4), alignItems: "center", justifyContent: "center" }}>
+        <StatusDot size={space(2)} color={token(problem() ? "color.status.warning.content" : "color.status.success.content")} />
       </View>
     </View>
   );
@@ -164,13 +116,13 @@ export function Sidebar() {
     <View role="navigation" accessibilityLabel="Tasks and sessions"
       style={{ width: SIDEBAR_WIDTH, flexShrink: 0, minHeight: 0 }}>
       {/* The window's own controls sit in this row; dragging it moves the window. */}
-      <TitleBar style={{ height: 44, flexShrink: 0 }} />
+      <TitleBar style={{ height: workbenchLayout.topBarHeight, flexShrink: 0 }} />
       <View style={{ paddingHorizontal: inset(), flexShrink: 0 }}>
         <NavigationItem label="New task" testID="new-task" selected={choosingNew()} onPress={pickNew}
-          leading={<Icon name="edit" size={14} tone={choosingNew() ? "default" : "muted"} />} />
+          leading={<Icon name="edit" size="sm" tone={choosingNew() ? "default" : "muted"} />} />
       </View>
       <View style={{ height: space(4), justifyContent: "center", marginHorizontal: inset() + space(2), flexShrink: 0 }}>
-        <View style={{ height: 1, backgroundColor: token("color.border.subtle") }} />
+        <View style={{ height: sizeToken("border.width.default"), backgroundColor: token("color.border.subtle") }} />
       </View>
       <ScrollArea style={{ flex: 1, minHeight: 0 }} scrollbarVisibility="hover"
         contentStyle={{ paddingHorizontal: inset(), paddingBottom: space(3), gap: space(4) }}>
@@ -186,7 +138,7 @@ export function Sidebar() {
             {(a) => <AgentRow agent={a} />}
           </Each>
           <If when={agentList().length === 0}>
-            <TextLabel size={12} tone="muted" style={{ paddingHorizontal: space(2), paddingVertical: space(1) }}>
+            <TextLabel size={sizeToken("type.flow.support.fontSize")} tone="muted" style={{ paddingHorizontal: space(2), paddingVertical: space(1) }}>
               No agent has used cua-driver in the last 3 hours
             </TextLabel>
           </If>

@@ -7,8 +7,9 @@
 // picked in it goes to its session, after the running turn when the agent is working.
 import { computed, effect, keymap, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
 import { Popover } from "nsh/base";
-import { Glyph, token, TextLabel } from "./obf/appearance";
+import { focusPaint, Glyph, sizeToken, space, token, TextLabel, textRecipe } from "./obf/appearance";
 import { ComposerInput } from "./obf/composer";
+import { Icon } from "./obf/icon";
 import { SegmentedControl } from "./obf/segmented";
 import { overlayFrameStyle } from "./obf/surfaces";
 import { AGENT_LABELS, type AgentKind } from "./acp/agents";
@@ -85,7 +86,9 @@ export function ModelPicker(props: {
   onKind: (kind: AgentKind) => void;
   /** The agents offered. */
   kinds: AgentKind[];
-  /** What the picker opens above (the composer), else the pick button. */
+  /** What the picker opens against (the composer), else the pick button: below a new task's composer, which stands
+   * mid-page under the welcome, and above a task's, at the foot of its conversation (either flips when only the other
+   * side has room). */
   anchor?: () => ViewRef | null;
 }) {
   void loadPicks();
@@ -255,16 +258,23 @@ export function ModelPicker(props: {
 
   const trigger = (
     <View role="button" testID="model-pick" accessibilityLabel={`Agent and model: ${current().tip}`}
+      accessibilityState={{ expanded: open() }}
       tooltip={open() ? undefined : current().tip}
-      style={{ flexDirection: "row", alignItems: "baseline", gap: 4, minWidth: 0, maxWidth: 240, borderRadius: 6,
-        paddingHorizontal: 6, paddingVertical: 3, backgroundColor: open() ? token("color.action.quiet.hover") : undefined }}
-      hoverStyle={{ backgroundColor: token("color.action.quiet.hover") }}>
-      <TextLabel size={12.5} lineHeight={18} style={{ flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
+      style={{ flexDirection: "row", alignItems: "center", gap: space(1), minWidth: 0,
+        maxWidth: sizeToken("control.flowChat.capsuleInlineSize"), cursor: "pointer",
+        minHeight: sizeToken("control.chatComposer.controlHeight"), paddingHorizontal: space(2),
+        borderRadius: sizeToken("radius.sm"), borderWidth: sizeToken("border.width.default"),
+        borderColor: token(open() ? "color.border.strong" : "color.border.default"),
+        backgroundColor: token(open() ? "color.action.quiet.hover" : "color.surface.subtle") }}
+      focusVisibleStyle={focusPaint()}
+      hoverStyle={{ backgroundColor: token("color.action.quiet.hover"), borderColor: token("color.border.strong") }}>
+      <TextLabel style={{ ...textRecipe("type.label.sm"), flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
         {current().model}
       </TextLabel>
       <If when={current().effort}>
-        <TextLabel size={12.5} lineHeight={18} tone="muted">{current().effort}</TextLabel>
+        <TextLabel tone="muted" style={textRecipe("type.flow.support")}>{current().effort}</TextLabel>
       </If>
+      <Icon name={open() ? "chevron-up" : "chevron-down"} size="xs" tone="secondary" />
     </View>
   );
 
@@ -276,7 +286,7 @@ export function ModelPicker(props: {
 
   return (
     // Esc goes to the popover on top: the efforts' first, then the picker's.
-    <Popover open={open()} placement="top" align="start" offset={6} margin={8} anchor={props.anchor?.() ?? null}
+    <Popover open={open()} placement={props.task() ? "top" : "bottom"} align="start" offset={6} margin={8} anchor={props.anchor?.() ?? null}
       onOpenChange={(event) => (event.open ? openPicker() : close())}
       trigger={trigger}
       popupStyle={[overlayFrameStyle("menu"), { width: 288, maxHeight: 440, padding: 0, overflow: "hidden" }]}>
