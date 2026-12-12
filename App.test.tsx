@@ -115,7 +115,8 @@ test("terminal sessions show a compact footer and preserve a new task draft", as
   await app.waitFor("text:Terminal session · View only");
   expect(app.shows("id:composer")).toBe(false);
   expect(app.shows("label:Send")).toBe(false);
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   const heading = app.layout("text:Give an agent a task")!;
   const send = app.layout("label:Send")!;
   const canvas = app.layout("id:canvas")!;
@@ -125,7 +126,8 @@ test("terminal sessions show a compact footer and preserve a new task draft", as
   await app.press("text:Fill in expense report");
   await app.waitFor("text:Terminal session · View only");
   expect(app.shows("id:model-pick")).toBe(false);
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.waitFor("id:composer");
   expect(app.value("id:composer")).toBe("Check the report");
   expect(app.enabled("label:Send")).toBe(true);
@@ -209,4 +211,25 @@ test("with no terminal session to follow, it opens on a new task instead of an e
   });
   await app.waitFor("text:Give an agent a task", { timeout: 5000 });
   await app.waitFor("text:New task", { timeout: 1000 });
+});
+
+test("the sidebar hides and shows from its toggle, which stays in reach", async () => {
+  const app = await setUp();
+  await app.waitFor("text:Terminal sessions", { timeout: 5000 });
+  await app.press("id:toggle-sidebar");
+  await app.waitUntil(() => !app.texts().includes("Terminal sessions"), { timeout: 2000 });
+  // Hidden, its toggle and the ⋯ menu sit in the canvas's header.
+  await app.waitFor("id:more", { timeout: 1000 });
+  await app.press("id:toggle-sidebar");
+  await app.waitFor("text:Terminal sessions", { timeout: 2000 });
+});
+
+test("This Mac and the version are in Settings, from the ⋯ menu, not in the window", async () => {
+  const app = await setUp();
+  await app.waitFor("text:Terminal sessions", { timeout: 5000 });
+  expect(app.texts()).not.toContain("This Mac");
+  await app.press("id:more");
+  await app.press("id:menu-settings");
+  await app.waitFor("text:This Mac", { timeout: 2000 });
+  await app.waitFor("text:Deskmate 0.1.0", { timeout: 1000 });
 });

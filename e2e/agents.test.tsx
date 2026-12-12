@@ -25,7 +25,8 @@ function setUp() {
 for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Codex"]] as const) {
   (wanted.includes(kind) ? test : test.skip)(`${label} starts through ACP, thinks and answers`, async () => {
     const app = await setUp();
-    await app.press("text:New task");
+    await app.press("id:more");
+    await app.press("id:menu-new-task");
     if (kind !== "claude") await app.press(`text:${label}`);
     const t0 = Date.now();
     await app.type("id:composer", QUESTION);
@@ -48,7 +49,8 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
 // If Claude asks first, the test refuses: it never approves a real agent's request.
 (wanted.includes("claude-tool") ? test : test.skip)("Claude calls cua-driver through ACP and the step shows", async () => {
   const app = await setUp();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Call the cua-driver get_screen_size tool once, then tell me the screen size in one sentence. Don't call any other tool.");
   await app.submit("id:composer");
   await app.waitFor("label:Stop", { timeout: 10000 });
@@ -72,7 +74,8 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
 
 /** Runs one task to the end, refusing any approval it asks for; returns what the screen says. */
 async function runTask(app: Awaited<ReturnType<typeof setUp>>, label: string, text: string): Promise<string[]> {
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   if (label !== "Claude") await app.press(`text:${label}`);
   await app.type("id:composer", text);
   await app.submit("id:composer");

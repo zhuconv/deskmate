@@ -5,7 +5,8 @@ import { agentDones, BASE, controls, driver, givenBack, handedBack, has, NOW, se
 
 withAgent("sends a task, shows its thinking and steps, asks before a click, then the answer", async () => {
   const app = await setUp();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Fill in the date on the expense form");
   await app.submit("id:composer");
   await app.waitFor("text:Needs your approval: Click text field “Date”", { timeout: 15000 });
@@ -41,7 +42,8 @@ withAgent("sends a task, shows its thinking and steps, asks before a click, then
 
 withAgent("queues a message while the agent works, and stops a turn", async () => {
   const app = await setUp();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Slowly fill in the expense form");
   await app.submit("id:composer");
   await app.waitFor("label:Stop", { timeout: 15000 });
@@ -56,7 +58,8 @@ withAgent("queues a message while the agent works, and stops a turn", async () =
 
 withAgent("says so when the agent exits mid-turn", async () => {
   const app = await setUp();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "exit");
   await app.submit("id:composer");
   await app.waitUntil(() => has(app.texts(), "exited"), { timeout: 15000 });
@@ -66,7 +69,8 @@ withAgent("says so when the agent exits mid-turn", async () => {
 
 withAgent("takes the window over mid-turn, then a message hands it back", async () => {
   const app = await setUp();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Slowly fill in the expense form");
   await app.submit("id:composer");
   await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });
@@ -127,7 +131,8 @@ withAgent("lists the task once: not again under Terminal sessions, where the bac
     },
   });
   await app.waitFor("text:Tidy up Downloads", { timeout: 5000 });
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Fill in the date on the expense form");
   await app.submit("id:composer");
   await app.waitFor("text:Needs your approval: Click text field “Date”", { timeout: 15000 });
@@ -157,7 +162,8 @@ withAgent("shows the watch bar whenever the agent's window is in front, however 
       [`POST ${BASE}api/watch`]: { body: { ok: true, daemons: [] } },
     },
   });
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Slowly fill in the expense form");
   await app.submit("id:composer");
   await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });
@@ -177,7 +183,8 @@ withAgent("shows the watch bar whenever the agent's window is in front, however 
 
 withAgent("asks the person who used the agent's window, and lets the agent go on or takes over", async () => {
   const app = await setUp();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Slowly fill in the expense form");
   await app.submit("id:composer");
   await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });
@@ -199,7 +206,8 @@ withAgent("asks the person who used the agent's window, and lets the agent go on
 
 withAgent("learns the window of an agent that works through scripts from the driver, by the task's tag", async () => {
   const app = await setUp();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Run a script on the expense form");
   await app.submit("id:composer");
   // Its script names no window, so nothing to give back by window; the app ends the turn by the task's tag.

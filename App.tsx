@@ -14,6 +14,8 @@ import { LiveStrip } from "./src/LiveCard";
 import { ModelPicker } from "./src/ModelPicker";
 import { pickedKind } from "./src/acp/options";
 import { AgentMark, sessionState, taskState, withStatus, type AgentState } from "./src/AgentStatus";
+import { loadSidebar, setUpMenuBar, sidebarOpen, WindowControls } from "./src/chrome";
+import { SettingsWindow } from "./src/Settings";
 import { Sidebar } from "./src/Sidebar";
 import { COLUMN, Transcript } from "./src/Transcript";
 import { agentName, sessionTitle } from "./src/format";
@@ -45,6 +47,10 @@ function CanvasHeader() {
     <TitleBar style={{ height: TITLE_BAR, flexShrink: 0, alignItems: "center", gap: space(3), paddingHorizontal: space(4),
       backgroundColor: token("color.surface.scene"), borderBottomWidth: workbenchLayout.chromeBorderWidth,
       borderBottomColor: token("color.border.subtle") }}>
+      {/* With the sidebar hidden, its toggle and the ⋯ menu move here, after macOS's window buttons. */}
+      <If when={!sidebarOpen()}>
+        <WindowControls />
+      </If>
       <TextLabel style={{ ...textRecipe("type.heading.card"), flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
         {heading().title}
       </TextLabel>
@@ -174,7 +180,8 @@ function TaskComposer(props: { draft: Signal<string>; kind: Signal<AgentKind | n
   );
   return (
     <View ref={(view) => composerBox.set(view)}>
-      <Composer variant="chat" queue={queue} contextBar={strip} startActions={agentChoice} editor={editor}
+      {/* A new task has no agent or window yet, so nothing for the strip to say. */}
+      <Composer variant="chat" queue={queue} contextBar={choosingNew() ? undefined : strip} startActions={agentChoice} editor={editor}
         endActions={sendOrStop} />
     </View>
   );
@@ -230,9 +237,11 @@ function ChatView() {
 function Shell() {
   return (
     <View style={{ flex: 1, flexDirection: "row", minHeight: 0, backgroundColor: token("color.surface.workbench") }}>
-      <Sidebar />
+      <If when={sidebarOpen()}>
+        <Sidebar />
+      </If>
       <WorkbenchCanvas floating insetTop={workbenchLayout.canvasInset} insetOutside={workbenchLayout.canvasInset}
-        insetLeading={0} radius={sizeToken("radius.lg")}
+        insetLeading={sidebarOpen() ? 0 : workbenchLayout.canvasInset} radius={sizeToken("radius.lg")}
         fill={token("color.surface.scene")} border={token("color.border.subtle")} shadow={token("shadow.xs")}
         testID="canvas">
         <CanvasHeader />
@@ -251,6 +260,8 @@ function Shell() {
 function App() {
   cleanup(startFollowing());
   cleanup(followFront(agentWindows));
+  loadSidebar();
+  setUpMenuBar();
   // The app's windows, declared at the root itself as NSH wants them (a root that returns anything else also gets an
   // empty implicit window): the main one, and the bar a watch floats under the agent's window.
   return (
@@ -261,6 +272,7 @@ function App() {
           <Shell />
         </UiTheme.Provider>
       </Window>
+      <SettingsWindow />
       <If when={isAvailable}>
         <WatchBar />
       </If>

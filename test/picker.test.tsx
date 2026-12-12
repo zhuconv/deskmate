@@ -6,7 +6,8 @@ import { has, setUp, withAgent } from "./fakeBackend";
 
 withAgent("offers the agent's newest models with their efforts, and a new task starts on the one picked", async () => {
   const app = await setUp();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.press("id:model-pick");
   // No session has reported the agent's models yet: one opens only to read them.
   await app.waitFor("id:model-row-fake-lite-2", { timeout: 15000 });
@@ -35,7 +36,8 @@ withAgent("offers the agent's newest models with their efforts, and a new task s
 
 withAgent("picks with the keys in a task: its session takes the model, then its effort, before the next message", async () => {
   const app = await setUp();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Which model are you on?");
   await app.submit("id:composer");
   await app.waitUntil(() => has(app.texts(), "Running on Default (recommended) at High effort. Changes: none."), { timeout: 15000 });
@@ -59,7 +61,8 @@ withAgent("picks with the keys in a task: its session takes the model, then its 
 
 withAgent("searches the models; Esc closes the efforts, then the picker", async () => {
   const app = await setUp();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.press("id:model-pick");
   await app.waitFor("id:model-row-fake-lite-2", { timeout: 15000 });
   await app.type("id:model-search", "lite");
@@ -78,7 +81,8 @@ withAgent("searches the models; Esc closes the efforts, then the picker", async 
 
 withAgent("a model picked while the agent works goes to its session when the turn ends, before the queued message", async () => {
   const app = await setUp();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Slowly fill in the expense form");
   await app.submit("id:composer");
   await app.waitFor("label:Stop", { timeout: 15000 });

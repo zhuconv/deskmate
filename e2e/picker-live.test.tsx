@@ -13,7 +13,8 @@ live("the picker for a new task and for a task, light and dark", async () => {
   const app = await open("../App.tsx", { network: "live", width: 1320, height: 860 });
   await app.setColorScheme("light");
   await app.waitFor("text:Fill in expense report", { timeout: 15000 });
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.press("id:model-pick");
   await app.waitFor("id:model-row-fake-lite-2", { timeout: 15000 });
   await app.wait(400);

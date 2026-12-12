@@ -2,7 +2,7 @@
 // Watch to bring that window to the front, and Take over / Resume agent to hold the agent back and give it back.
 import { effect, signal, View } from "nsh";
 import * as api from "./api";
-import { AgentMark, sessionState, taskState, type AgentState } from "./AgentStatus";
+import { AgentMark, sessionState, taskState, withStatus, type AgentState } from "./AgentStatus";
 import { sizeToken, space, TextLabel } from "./obf/appearance";
 import { ComposerContextBar } from "./obf/composer";
 import { Button } from "./obf/controls";
@@ -35,13 +35,13 @@ function useWindowInfo(target: () => { pid: number; windowId: number } | null) {
 
 const stripInset = () => space(3);
 
-/** The strip before the agent has used a window, or for a new task: where it works. */
+/** The strip before the agent has used a window: the agent and what it is doing. */
 function PlainStrip(props: { who: string; state: AgentState }) {
   return (
     <ComposerContextBar style={{ paddingHorizontal: stripInset() }}>
       <AgentMark state={props.state} idleIcon="monitor" />
       <TextLabel size={sizeToken("type.flow.support.fontSize")} tone="secondary" style={{ flex: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
-        {props.who ? `This Mac · ${props.who}` : "This Mac"}
+        {props.who ? withStatus(props.who, props.state) : ""}
       </TextLabel>
     </ComposerContextBar>
   );

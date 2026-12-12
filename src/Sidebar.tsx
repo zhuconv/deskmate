@@ -1,19 +1,16 @@
-// The sidebar, laid out as OpenBitFun's: the window's controls in its top row, New task, the tasks the app
-// started, the sessions the server reads from terminals, and this Mac at its foot.
+// The sidebar, laid out as OpenBitFun's: the window's controls in its top row with the sidebar's toggle and the ⋯ menu
+// (New task, Settings), then the tasks the app started and the sessions the server reads from terminals.
 import { View, type JSX } from "nsh";
 import { TitleBar } from "nsh/base";
 import type { Agent } from "./api";
 import { AgentMark, sessionState, taskState, withStatus, type AgentState } from "./AgentStatus";
 import { sizeToken, space, TextLabel, token } from "./obf/appearance";
 import { ScrollArea } from "./obf/content";
-import { Icon } from "./obf/icon";
 import { NavigationHeading, NavigationItem, NavigationLabel } from "./obf/navigation";
-import { StatusDot } from "./obf/selection";
 import { workbenchLayout } from "./obf/workbench";
+import { WindowControls } from "./chrome";
 import { ago, agentName, sessionTitle } from "./format";
-import {
-  agentList, backendProblem, choosingNew, currentSelection, localNow, pickAgent, pickNew, pickTask, serverNow, shownAgent,
-} from "./store";
+import { agentList, currentSelection, localNow, pickAgent, pickTask, serverNow, shownAgent } from "./store";
 import { taskList, type Task } from "./tasks";
 
 export const SIDEBAR_WIDTH = workbenchLayout.navMediumWidth;
@@ -94,38 +91,17 @@ function Section(props: { title: string; children?: JSX.Element }) {
   );
 }
 
-/** The foot: this Mac, and whether the local server that reads terminal sessions answers. */
-function Foot() {
-  const problem = () => backendProblem();
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space(2), height: sizeToken("layout.navigationPanel.footerHeight"), flexShrink: 0,
-      marginHorizontal: inset(), paddingHorizontal: space(2), borderTopWidth: sizeToken("border.width.default"), borderTopColor: token("color.border.subtle") }}>
-      <Icon name="monitor" size="sm" tone="muted" />
-      <NavigationLabel muted>This Mac</NavigationLabel>
-      <View tooltip={problem() ?? "The local server is running"}
-        accessibilityLabel={problem() ? "Local server not running" : "Local server running"}
-        style={{ width: space(4), height: space(4), alignItems: "center", justifyContent: "center" }}>
-        <StatusDot size={space(2)} color={token(problem() ? "color.status.warning.content" : "color.status.success.content")} />
-      </View>
-    </View>
-  );
-}
-
 export function Sidebar() {
   return (
     <View role="navigation" accessibilityLabel="Tasks and sessions"
       style={{ width: SIDEBAR_WIDTH, flexShrink: 0, minHeight: 0 }}>
-      {/* The window's own controls sit in this row; dragging it moves the window. */}
-      <TitleBar style={{ height: workbenchLayout.topBarHeight, flexShrink: 0 }} />
-      <View style={{ paddingHorizontal: inset(), flexShrink: 0 }}>
-        <NavigationItem label="New task" testID="new-task" selected={choosingNew()} onPress={pickNew}
-          leading={<Icon name="edit" size="sm" tone={choosingNew() ? "default" : "muted"} />} />
-      </View>
-      <View style={{ height: space(4), justifyContent: "center", marginHorizontal: inset() + space(2), flexShrink: 0 }}>
-        <View style={{ height: sizeToken("border.width.default"), backgroundColor: token("color.border.subtle") }} />
-      </View>
+      {/* macOS's window buttons sit in this row, then ours; dragging it moves the window. */}
+      <TitleBar style={{ height: workbenchLayout.topBarHeight, flexShrink: 0, flexDirection: "row", alignItems: "center",
+        paddingHorizontal: inset() }}>
+        <WindowControls />
+      </TitleBar>
       <ScrollArea style={{ flex: 1, minHeight: 0 }} scrollbarVisibility="hover"
-        contentStyle={{ paddingHorizontal: inset(), paddingBottom: space(3), gap: space(4) }}>
+        contentStyle={{ paddingHorizontal: inset(), paddingTop: space(2), paddingBottom: space(3), gap: space(4) }}>
         <If when={taskList().length > 0}>
           <Section title="Tasks">
             <Each of={taskList()} key={(t) => t.id}>
@@ -144,7 +120,6 @@ export function Sidebar() {
           </If>
         </Section>
       </ScrollArea>
-      <Foot />
     </View>
   );
 }
