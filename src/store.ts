@@ -240,6 +240,9 @@ async function followChat(run: number) {
 
 // ---- the agent list and who holds the window ----
 let stateBusy = false;
+// The window opens on the busiest terminal session. With none in the backend's list, it opens on a new task instead of
+// an empty page: decided once, on the first answer, so a session that starts later doesn't pull the person away.
+let opened = false;
 
 async function pollState() {
   if (stateBusy) return;
@@ -253,6 +256,11 @@ async function pollState() {
       holds.set(state.held ?? []);
       skew.set(Date.now() / 1000 - state.now);
     });
+    if (!opened) {
+      opened = true;
+      const s = selection();
+      if (!state.agents.length && s.kind === "server" && s.id === null) pickNew();
+    }
   } catch (error) {
     if (api.isDown(error)) api.startBackend();
     problem.set(api.describe(error));

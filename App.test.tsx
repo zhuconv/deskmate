@@ -188,3 +188,25 @@ test("taking over from the question holds the window until the person hands it b
   expect(sent.map((b) => b.action)).toEqual(["take", "release"]);
   expect(sent[0].ns).toBe("cua-driver-local");
 });
+
+test("with no terminal session to follow, it opens on a new task instead of an empty page", async () => {
+  let first = true;
+  const app = await open("./App.tsx", {
+    width: 1200,
+    height: 800,
+    platform: "macos",
+    modules: { "fs/promises": { readFile: "testtoken\n" }, os: { homedir: "/Users/test" } },
+    network: {
+      [`GET ${BASE}api/state*`]: () => ({ body: { ...state(), agents: [], selected: null, view: null, cursor: null, control: null, held: [] } }),
+      [`GET ${BASE}api/held`]: () => ({ body: { now: NOW, held: [] } }),
+      [`GET ${BASE}api/chat*`]: () => {
+        const reply = { body: { agent: null, next: 0, items: [], live: null, live_sig: "", now: NOW } };
+        if (!first) return { ...reply, delay: 8000 };
+        first = false;
+        return reply;
+      },
+    },
+  });
+  await app.waitFor("text:Give an agent a task", { timeout: 5000 });
+  await app.waitFor("text:New task", { timeout: 1000 });
+});
