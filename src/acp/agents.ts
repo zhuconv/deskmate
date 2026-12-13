@@ -35,6 +35,10 @@ export async function ensureWorkDir(): Promise<string> {
 const agentsDir = () => `${home()}/.zenius/agents`;
 export const nodePath = () => `${agentsDir()}/node`;
 
+/** nsh.json lets the app start only programs it names by absolute path, and it can't name one in each person's home
+ * folder (node, agy): those start through env, which execs them, so they are still the app's own children. */
+export const fromHome = (command: string, args: string[]): Launch => ({ command: "/usr/bin/env", args: [command, ...args] });
+
 // NSH starts a child with a cleared environment (PATH, HOME, the locale, and the names nsh.json grants).
 // Node then sets the agent's own variables and runs the adapter in the same process.
 const LAUNCHER = [
@@ -53,7 +57,7 @@ function agentPath(shimDir: string | null): string {
 }
 
 function throughNode(adapter: string, env: Record<string, string>): Launch {
-  return { command: nodePath(), args: ["--input-type=module", "-e", LAUNCHER, adapter, JSON.stringify(env)] };
+  return fromHome(nodePath(), ["--input-type=module", "-e", LAUNCHER, adapter, JSON.stringify(env)]);
 }
 
 /** How to start an agent of this kind; null when it can't run here. `shimDir` holds the app's `cua-driver`. */
@@ -78,10 +82,10 @@ export function launchOf(kind: AgentKind, shimDir: string | null = null): Launch
         DISABLE_MCP_CONFIG_FILTERING: "true",
       });
     case "agy":
-      return { command: `${home()}/.local/bin/agy`, args: ["acp"] };
+      return fromHome(`${home()}/.local/bin/agy`, ["acp"]);
     case "test": {
       const script = process.env.DESKMATE_FAKE_AGENT;
-      return script ? { command: nodePath(), args: [script] } : null;
+      return script ? fromHome(nodePath(), [script]) : null;
     }
   }
 }
@@ -230,7 +234,8 @@ async function ensureClaudeWorkspace(cwd: string) {
   await writeFile(hook, READ_SKILLS_ONLY);
   const settings = { hooks: { PreToolUse: [{ matcher: "Read", hooks: [{ type: "command", command: `"${nodePath()}" "${hook}"` }] }] } };
   await writeFile(`${dir}/settings.json`, `${JSON.stringify(settings, null, 2)}\n`);
-  await run(nodePath(), ["-e", COPY_SKILL, driverSkill(), `${dir}/skills/cua-driver`], { timeoutMs: 15_000 }).catch(() => null);
+  const copy = fromHome(nodePath(), ["-e", COPY_SKILL, driverSkill(), `${dir}/skills/cua-driver`]);
+  await run(copy.command, copy.args, { timeoutMs: 15_000 }).catch(() => null);
 }
 
 /** What session/new takes for this kind: where it works, its MCP servers (our driver's tagged with `tag`), and

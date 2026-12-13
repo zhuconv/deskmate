@@ -1,8 +1,10 @@
-// The backend: today Deskmate's server (~/.local/share/deskmate/server.py), on 127.0.0.1
-// under a random token that only this user can read.
-import { readFile } from "fs/promises";
+// The backend: Deskmate's server (zhuconv/deskmate-server), on 127.0.0.1 under a random token that only this user
+// can read. The app ships a copy of it (backend/, from scripts/sync-backend.sh) for a Mac without a checkout.
+import { exists, mkdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { spawn, type ChildProcess } from "process";
+import shippedServer from "../backend/server.py?url";
+import shippedPage from "../backend/index.html?url";
 
 export interface Agent {
   id: string;
@@ -251,23 +253,45 @@ export function isDown(error: unknown): boolean {
 // their own.
 const SERVER_LOG = "Library/Logs/zenius-agent/deskmate-server.log";
 let server: ChildProcess | null = null;
+let starting = false;
 let startedAt = 0;
 let startFailed: string | null = null;
 
+/** The server to run: a checkout of it (~/.local/share/deskmate, where Raycast's command runs it too), else the copy
+ * the app ships, written out where the app may write; again at each start, so an updated app runs its own. */
+async function serverScript(home: string): Promise<string> {
+  const checkout = `${home}/.local/share/deskmate/server.py`;
+  if (await exists(checkout)) return checkout;
+  const dir = `${home}/Library/Application Support/io.github.zhuconv.deskmate/backend`;
+  await mkdir(dir, { recursive: true });
+  for (const [url, name] of [[shippedServer, "server.py"], [shippedPage, "index.html"]]) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`the app's copy of ${name} is missing`);
+    await writeFile(`${dir}/${name}`, await response.text());
+  }
+  return `${dir}/server.py`;
+}
+
 export function startBackend(): void {
-  if (process.env.DESKMATE_PORT || server || Date.now() - startedAt < 10_000) return;
+  if (process.env.DESKMATE_PORT || server || starting || Date.now() - startedAt < 10_000) return;
   startedAt = Date.now();
   startFailed = null;
+  starting = true;
   const home = homedir();
-  try {
-    const child = spawn("/usr/bin/python3", [`${home}/.local/share/deskmate/server.py`, "--log", `${home}/${SERVER_LOG}`]);
-    server = child;
-    child.on("exit", (result) => {
-      if (server === child) server = null;
-      // 0: it quit after its idle time, and starts again when the app next finds it gone.
-      if (result.code) startFailed = `it exited with status ${result.code}`;
+  void serverScript(home)
+    .then((script) => {
+      const child = spawn("/usr/bin/python3", [script, "--log", `${home}/${SERVER_LOG}`]);
+      server = child;
+      child.on("exit", (result) => {
+        if (server === child) server = null;
+        // 0: it quit after its idle time, and starts again when the app next finds it gone.
+        if (result.code) startFailed = `it exited with status ${result.code}`;
+      });
+    })
+    .catch((error) => {
+      startFailed = error instanceof Error ? error.message : String(error);
+    })
+    .finally(() => {
+      starting = false;
     });
-  } catch (error) {
-    startFailed = error instanceof Error ? error.message : String(error);
-  }
 }

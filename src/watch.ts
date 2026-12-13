@@ -5,7 +5,7 @@
 import { effect, signal } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { run } from "process";
-import { nodePath } from "./acp/agents";
+import { fromHome, nodePath } from "./acp/agents";
 import * as api from "./api";
 import type { AgentWindow } from "./acp/updates";
 
@@ -92,8 +92,9 @@ export async function watch(key: string, follow: () => AgentWindow | null) {
 export function followFront(list: () => AgentAt[]): () => void {
   agents = list;
   // A child's parent is this process, the one that owns Deskmate's windows. Node, which runs the agents, is a
-  // program the app may already start; a shell is not.
-  run(nodePath(), ["-e", "process.stdout.write(String(process.ppid))"], { timeoutMs: 5000 })
+  // program the app may already start (through env, which execs it, so its parent is still the app); a shell is not.
+  const ppid = fromHome(nodePath(), ["-e", "process.stdout.write(String(process.ppid))"]);
+  run(ppid.command, ppid.args, { timeoutMs: 5000 })
     .then((out) => ownPid.set(Number.parseInt(out.stdout, 10) || null))
     .catch(() => undefined);
   let stopped = false;

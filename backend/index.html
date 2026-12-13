@@ -1,0 +1,779 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deskmate</title>
+<style>
+:root {
+  --bg: #f4f5f7; --stage: #e8eaee; --panel: #ffffff; --fg: #15171c; --muted: #5f6673;
+  --line: rgba(20, 26, 38, .10); --line-strong: rgba(20, 26, 38, .22); --bubble: #eceef2;
+  --c: #34d399; --on-c: #ffffff; --me: #2563eb; --on-me: #ffffff; --me-tint: rgba(37, 99, 235, .08);
+  --ok: #15803d; --bad: #c62828; --warn: #b45309; --faint: rgba(20, 26, 38, .40);
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121418; --stage: #0c0e11; --panel: #181b20; --fg: #e7e9ed; --muted: #949ba7;
+    --line: rgba(255, 255, 255, .09); --line-strong: rgba(255, 255, 255, .22); --bubble: #252a31;
+    --me: #7aa7ff; --on-me: #0c1220; --me-tint: rgba(122, 167, 255, .10);
+    --ok: #4ade80; --bad: #f87171; --warn: #fbbf24; --faint: rgba(255, 255, 255, .40);
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg); color: var(--fg);
+  font: 14px/1.55 var(--sans); }
+img { max-width: 100%; }
+button { font: inherit; color: inherit; }
+button:focus-visible { outline: 2px solid var(--c); outline-offset: 2px; }
+
+header { display: flex; align-items: center; gap: 10px; min-height: 46px; padding-block: 8px;
+  padding-inline: max(16px, 2vw); border-bottom: 1px solid var(--line); }
+.agents { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-width: 0; }
+.pill { --c: inherit; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: transparent; cursor: pointer; font-size: 13px;
+  white-space: nowrap; }
+.pill[aria-pressed="true"] { background: var(--panel); border-color: var(--line-strong); }
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dot); flex: none; }
+.pill .ago { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.follow { height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--muted);
+  cursor: pointer; font-size: 12px; }
+.follow:hover { color: var(--fg); }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 31vw, 460px); min-height: 0; }
+.stage { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 10px; min-width: 0; min-height: 0;
+  padding-block: 12px; padding-inline: max(16px, 2vw); background: var(--stage); }
+.where { display: flex; align-items: baseline; gap: 8px; min-width: 0; min-height: 22px; }
+.where .app { font-weight: 600; white-space: nowrap; }
+.where .title { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.where .when { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.where .live { width: 7px; height: 7px; border-radius: 50%; background: var(--c); align-self: center; flex: none; }
+.where .live.idle { background: var(--muted); opacity: .5; }
+.fit { position: relative; min-height: 0; display: grid; place-items: center; }
+.screen { position: relative; border-radius: 10px; overflow: hidden; background: var(--panel);
+  outline: 1px solid var(--line); }
+.screen img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; }
+.cursor { position: absolute; left: 0; top: 0; pointer-events: none; transition: transform .15s linear, opacity .4s; }
+.cursor svg { position: absolute; left: -3px; top: -2px; width: 22px; height: 27px;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .35)); }
+.cursor .tag { position: absolute; left: 15px; top: 21px; padding: 0 7px; border-radius: 6px; background: var(--c);
+  color: var(--on-c); font: 600 11px/18px var(--sans); white-space: nowrap; }
+.cursor.off { opacity: 0; }
+.cursor.live { transition: opacity .4s; }  /* a feed track is played frame by frame */
+.cursor.live svg { transform-origin: 3px 2px; }
+.cursor.pressed svg path { stroke-width: 2.6; }
+.cursor.left .tag { left: auto; right: 4px; }
+.cursor.up .tag { top: -22px; }
+.ripple { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%;
+  border: 2px solid var(--c); pointer-events: none; animation: ripple .7s ease-out forwards; }
+@keyframes ripple { from { transform: scale(.3); opacity: .95; } to { transform: scale(1.6); opacity: 0; } }
+.say { position: absolute; padding: 2px 8px; border-radius: 6px; background: var(--fg); color: var(--bg);
+  font: 12px/18px var(--mono); white-space: nowrap; pointer-events: none; animation: say 1.6s ease-out forwards; }
+@keyframes say { 0% { opacity: 0; transform: translateY(4px); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }
+.status { color: var(--muted); font-size: 13px; text-align: center; max-width: 42ch; }
+.empty { display: grid; gap: 6px; text-align: center; color: var(--muted); max-width: 46ch; }
+.empty strong { color: var(--fg); font-size: 15px; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; min-height: 24px;
+  font: 12px/1.5 var(--mono); color: var(--muted); }
+.actions li { padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.actions li.new { color: var(--fg); border-color: var(--c); }
+.actions .hint { border: 0; background: none; padding-inline: 0; font-family: var(--sans); }
+.top { display: grid; gap: 8px; min-width: 0; }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 9px 12px; border-radius: 9px;
+  border: 1px solid var(--line-strong); background: var(--panel); }
+.ctl.person, .ctl.handed_off { border-color: var(--me); background: var(--me-tint); }
+.ctl .what { display: grid; gap: 1px; flex: 1 1 260px; min-width: 0; }
+.ctl .what span, .ctl .err { color: var(--muted); font-size: 13px; }
+.ctl q { display: block; margin: 2px 0; overflow-wrap: anywhere; }
+.ctl .left { font-variant-numeric: tabular-nums; }
+.ctl .acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.ctl button { height: 30px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 7px;
+  background: transparent; cursor: pointer; font-size: 13px; white-space: nowrap; }
+.ctl button.primary { border-color: var(--me); background: var(--me); color: var(--on-me); }
+.screen.can-touch { cursor: pointer; }
+.screen.driving { cursor: crosshair; outline: 2px solid var(--me); }
+.ripple.mine { border-color: var(--me); }
+.keys { position: absolute; left: 0; top: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0;
+  resize: none; pointer-events: none; }
+.toast { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); max-width: 90%; padding: 4px 10px;
+  border-radius: 6px; background: var(--fg); color: var(--bg); font-size: 12px; text-align: center; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .cursor { transition: none; } .ripple, .say { animation-duration: .01s; } }
+
+aside { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0;
+  border-left: 1px solid var(--line); background: var(--panel); }
+.chat-head { display: flex; align-items: baseline; gap: 8px; padding: 11px 16px; border-bottom: 1px solid var(--line); }
+.chat-head h2 { margin: 0; font-size: 14px; }
+.chat-head span { color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; padding: 14px 16px 28px; }
+.msg { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.msg.user { align-self: flex-end; max-width: 88%; padding: 7px 12px; border-radius: 12px 12px 4px 12px; background: var(--bubble); }
+.msg.user time { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; text-align: right; }
+.msg.assistant code { font: 12.5px var(--mono); padding: 1px 4px; border-radius: 4px; background: var(--bubble); }
+.msg.assistant pre { margin: 6px 0; padding: 8px 10px; border-radius: 8px; background: var(--bubble); overflow-x: auto;
+  white-space: pre; font: 12px/1.5 var(--mono); }
+.msg.assistant pre code { padding: 0; background: none; }
+/* As the zenius sidebar draws its agents' work: each tool call a line in a box of steps, its mark
+   saying how it went; each stretch of thinking a quiet row that opens to what the agent thought. */
+.steps { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 5px 10px;
+  border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.step .line { display: flex; align-items: baseline; gap: 7px; padding: 2px 0; min-width: 0; }
+.step .label { min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
+.step.cua .label { color: var(--fg); }
+.step[data-status="failed"] .label { color: var(--bad); }
+.step .mark { flex: none; width: 12px; text-align: center; font-size: 11px; line-height: 1; }
+.step[data-status="done"] .mark::before { content: "✓"; color: var(--ok); }
+.step[data-status="unconfirmed"] .mark::before { content: "✓"; color: var(--faint); }
+.step[data-status="noop"] .mark::before { content: "!"; color: var(--warn); font-weight: 700; }
+.step[data-status="failed"] .mark::before { content: "✕"; color: var(--bad); }
+.step[data-status="stopped"] .mark::before { content: "–"; color: var(--faint); }
+.step[data-status="running"] .mark::before { content: ""; display: inline-block; width: 8px; height: 8px;
+  border: 1.5px solid color-mix(in srgb, var(--c) 30%, transparent); border-top-color: var(--c); border-radius: 50%;
+  animation: spin .8s linear infinite; }
+.step .took { flex: none; margin-left: auto; color: var(--faint); font-variant-numeric: tabular-nums; }
+.step .sub { margin: 0 0 2px 19px; color: var(--muted); overflow-wrap: anywhere; }
+.thought { min-width: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.steps > .thought { padding-left: 19px; }
+.thought summary { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; cursor: pointer; list-style: none; border-radius: 4px; }
+.thought summary::-webkit-details-marker { display: none; }
+.thought summary::after { content: "⌄"; flex: none; color: var(--faint); line-height: 1.1; transition: transform .12s; }
+.thought[open] > summary::after { transform: rotate(180deg); }
+.thought summary:focus-visible { outline: 2px solid var(--me); outline-offset: 2px; }
+.thought .line { padding: 2px 0; }
+.thought .head { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.thought .label { color: var(--fg); opacity: .72; }
+.thought .time { white-space: pre; font-variant-numeric: tabular-nums; }
+.thought .body { margin: 4px 0 4px; padding-left: 10px; border-left: 2px solid var(--line-strong);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.thought.live .label { animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .thought.live .label { animation: none; }
+  .step[data-status="running"] .mark::before { animation: none; border-color: var(--c); }
+}
+.note { align-self: center; color: var(--muted); font-size: 12px; text-align: center; }
+
+@media (max-width: 820px) {
+  main { grid-template-columns: 1fr; grid-template-rows: minmax(280px, 56vh) minmax(0, 1fr); }
+  aside { border-left: 0; border-top: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="agents" id="agents" role="group" aria-label="Agents using cua-driver"></div>
+  <button class="follow" id="follow" type="button" hidden>Follow the latest agent</button>
+</header>
+<main>
+  <section class="stage" aria-label="The window the agent is working in">
+    <div class="top">
+      <div class="where">
+        <span class="live" id="live"></span>
+        <span class="app" id="app"></span>
+        <span class="title" id="title"></span>
+        <span class="when" id="when"></span>
+      </div>
+      <div class="ctl" id="ctl" role="region" aria-label="Take over this window" aria-live="polite" hidden></div>
+    </div>
+    <div class="fit" id="fit">
+      <div class="screen" id="screen" hidden>
+        <img id="frame" alt="The window the agent is working in">
+        <div class="cursor off" id="cursor">
+          <svg viewBox="0 0 22 27" aria-hidden="true"><path d="M3 2 L3 21 L8 16.4 L11.6 24.6 L15 23.1 L11.5 15.2 L18.2 15.2 Z"
+            fill="var(--c)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          <span class="tag" id="tag"></span>
+        </div>
+        <textarea class="keys" id="keys" aria-label="Keys sent to the window" autocomplete="off" spellcheck="false"></textarea>
+      </div>
+      <p class="toast" id="toast" role="status" hidden></p>
+      <p class="status" id="status" hidden></p>
+      <div class="empty" id="empty" hidden>
+        <strong>No agent is using cua-driver on a window right now</strong>
+        <span>Give a task to the Raycast “Agent” command, or ask Claude in a terminal to work in an app, and its window shows up here.</span>
+      </div>
+    </div>
+    <ol class="actions" id="actions" aria-label="Recent actions"></ol>
+  </section>
+  <aside aria-label="Conversation">
+    <div class="chat-head"><h2>Chat</h2><span id="chat-who"></span></div>
+    <div class="log" id="log" aria-live="polite"></div>
+  </aside>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const S = { pinned: null, selected: null, seq: -1, loading: false, imgW: 0, imgH: 0, boxW: 0, boxH: 0,
+            lastEvent: null, chatFor: null, chatNext: 0, cursor: null, agentsSig: '',
+            track: null, trackKey: '', pose: null, skew: 0, lastClick: 0,
+            ctl: null, mode: 'watch', tseq: -1, ctlSig: '' };
+const CLICKS = new Set(['click', 'double_click', 'right_click', 'browser_click', 'drag']);
+const SAYS = new Set(['type_text', 'press_key', 'hotkey', 'browser_type', 'set_value', 'scroll', 'invoke_menu', 'launch_app']);
+
+function ago(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return sec + 's ago';
+  if (sec < 3600) return Math.round(sec / 60) + ' min ago';
+  return Math.round(sec / 3600) + ' h ago';
+}
+function hhmm(t) {
+  if (!t) return '';
+  const d = new Date(t * 1000);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function md(text) {
+  return String(text).split('```').map((part, i) => {
+    if (i % 2) return '<pre><code>' + esc(part.replace(/^[^\n]*\n/, '')) + '</code></pre>';
+    return esc(part)
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/^#{1,6} (.*)$/gm, '<strong>$1</strong>');
+  }).join('');
+}
+
+// ── the agents along the top ──
+function renderAgents(st) {
+  const sig = st.agents.map((a) => a.id + a.label + a.color).join('|') + '#' + st.selected + '#' + S.pinned;
+  const box = $('agents');
+  if (sig !== S.agentsSig) {
+    S.agentsSig = sig;
+    box.innerHTML = '';
+    for (const a of st.agents) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pill';
+      b.dataset.id = a.id;
+      b.style.setProperty('--dot', a.color);
+      b.setAttribute('aria-pressed', a.id === st.selected ? 'true' : 'false');
+      b.innerHTML = '<span class="dot"></span><span>' + esc(a.label) + '</span><span class="ago"></span>';
+      b.onclick = () => { S.pinned = a.id; poll(true); };
+      box.appendChild(b);
+    }
+  }
+  for (const b of box.children) {
+    const a = st.agents.find((x) => x.id === b.dataset.id);
+    if (a) b.querySelector('.ago').textContent = a.ended ? 'Ended' : a.busy ? ago(st.now - a.busy) : '';
+  }
+  $('follow').hidden = !S.pinned;
+}
+$('follow').onclick = () => { S.pinned = null; poll(true); };
+
+// ── the mirrored window ──
+function fit() {
+  const area = $('fit');
+  if (!S.imgW || !S.imgH) return;
+  const cw = area.clientWidth, ch = area.clientHeight, r = S.imgW / S.imgH;
+  let w = Math.min(cw, ch * r), h = w / r;
+  if (w < 1 || h < 1) return;
+  S.boxW = w; S.boxH = h;
+  $('screen').style.width = w + 'px';
+  $('screen').style.height = h + 'px';
+  placeCursor();
+}
+window.addEventListener('resize', fit);
+// The picture's area also changes when the takeover bar comes and goes.
+if (window.ResizeObserver) new ResizeObserver(fit).observe($('fit'));
+
+// `take`: one of the person's own frames (a click on it names its seq), else a watch frame.
+function loadFrame(seq, take) {
+  S.loading = true;
+  const mode = take ? 'take' : 'watch';
+  const img = new Image();
+  img.onload = () => {
+    S.loading = false;
+    if (S.mode !== mode) return;
+    $('frame').src = img.src;
+    if (take) S.tseq = seq; else S.seq = seq;
+    if (img.naturalWidth !== S.imgW || img.naturalHeight !== S.imgH) { S.imgW = img.naturalWidth; S.imgH = img.naturalHeight; fit(); }
+  };
+  img.onerror = () => { S.loading = false; };
+  img.src = (take ? 'api/tframe?seq=' : 'api/frame?seq=') + seq;
+}
+
+// A feed track's pose at server time `now`: [fx, fy, float dx, float dy, rotation], interpolated
+// between the 60 Hz samples, held at the last one after the move ends.
+function poseAt(track, now) {
+  const ss = track.samples, t = now - track.at;
+  if (t <= ss[0][0]) return ss[0].slice(1);
+  const last = ss[ss.length - 1];
+  if (t >= last[0]) return last.slice(1);
+  let lo = 0, hi = ss.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ss[mid][0] <= t) lo = mid; else hi = mid; }
+  const a = ss[lo], b = ss[hi], k = (t - a[0]) / Math.max(1e-6, b[0] - a[0]);
+  return a.slice(1).map((v, i) => v + (b[i + 1] - v) * k);
+}
+
+function placeCursor() {
+  const c = S.cursor, el = $('cursor');
+  if (!c || !S.boxW) { el.classList.add('off'); return; }
+  const live = c.source === 'feed' && S.track;
+  const p = live ? poseAt(S.track, Date.now() / 1000 - S.skew) : [c.fx, c.fy, 0, 0, 0];
+  const x = (p[0] + p[2]) * S.boxW, y = (p[1] + p[3]) * S.boxH;
+  el.classList.toggle('live', !!live);
+  el.style.transform = 'translate(' + x + 'px,' + y + 'px)';
+  el.querySelector('svg').style.transform = live && p[4] ? 'rotate(' + p[4] + 'rad)' : '';
+  el.classList.toggle('off', !c.visible);
+  el.classList.toggle('pressed', !!c.pressed);
+  // keep the name tag inside the picture
+  el.classList.toggle('left', x > S.boxW - 150);
+  el.classList.toggle('up', y > S.boxH - 50);
+}
+
+// Feed tracks play every frame; the 220 ms state poll only brings new ones.
+function animate() {
+  if (S.cursor && S.cursor.source === 'feed' && S.track) placeCursor();
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+
+function ripple(fx, fy, mine) {
+  const r = document.createElement('div');
+  r.className = mine ? 'ripple mine' : 'ripple';
+  r.style.left = fx * S.boxW + 'px'; r.style.top = fy * S.boxH + 'px';
+  $('screen').appendChild(r);
+  setTimeout(() => r.remove(), 800);
+}
+
+function effect(ev) {
+  const c = S.cursor;
+  if (!c || !S.boxW) return;
+  const x = c.fx * S.boxW, y = c.fy * S.boxH;
+  if (CLICKS.has(ev.tool)) {
+    if (c.source !== 'feed') ripple(c.fx, c.fy);  // the feed marks each click where it landed
+  } else if (SAYS.has(ev.tool) && ev.what) {
+    const s = document.createElement('div');
+    s.className = 'say';
+    s.textContent = (ev.tool === 'type_text' || ev.tool === 'browser_type' ? 'Type ' : '') + ev.what;
+    s.style.left = Math.min(x + 18, Math.max(0, S.boxW - 160)) + 'px';
+    s.style.top = Math.max(0, y - 30) + 'px';
+    $('screen').appendChild(s);
+    setTimeout(() => s.remove(), 1700);
+  }
+}
+
+function render(st) {
+  renderAgents(st);
+  const sel = st.agents.find((a) => a.id === st.selected);
+  if (S.pinned && !sel) S.pinned = null;
+  if (st.selected !== S.selected) {
+    S.selected = st.selected; S.seq = -1; S.lastEvent = null; S.imgW = S.imgH = 0;
+    if (S.chatAbort) S.chatAbort.abort();  // the held chat request is for the old agent
+    $('screen').hidden = true;
+  }
+  if (sel) document.documentElement.style.setProperty('--c', sel.color);
+  $('empty').hidden = !!sel;
+
+  const v = st.view, idle = sel ? st.now - (sel.busy || 0) : 1e9;
+  $('app').textContent = v ? (v.app || '') : '';
+  $('title').textContent = v && v.title && v.title !== v.app ? v.title : '';
+  $('when').textContent = !sel ? '' : sel.ended ? 'Ended · last action ' + ago(idle)
+    : idle < 15 ? 'Working' : 'Last action ' + ago(idle);
+  $('live').hidden = !sel;
+  $('live').classList.toggle('idle', !!(sel && (sel.ended || idle >= 15)));
+
+  const ctl = sel ? st.control : null, hs = ctl && ctl.held && ctl.held.state;
+  const take = !!(ctl && ctl.frame && (hs === 'asking' || hs === 'person' || hs === 'handed_off'));
+  if (take !== (S.mode === 'take')) { S.mode = take ? 'take' : 'watch'; S.seq = S.tseq = -1; }
+  renderControl(ctl);
+
+  const status = $('status');
+  if (!sel) { status.hidden = true; $('screen').hidden = true; }
+  else if (take) {
+    status.hidden = true;
+    if (ctl.frame.seq !== S.tseq && !S.loading) loadFrame(ctl.frame.seq, true);
+    if (S.tseq >= 0) $('screen').hidden = false;
+  } else if (v) {
+    status.hidden = true;
+    if (v.seq !== S.seq && !S.loading) loadFrame(v.seq);
+    if (S.seq >= 0) $('screen').hidden = false;
+  } else {
+    status.hidden = false;
+    status.textContent = st.error ? "Can't see this window: " + st.error : 'Connecting to the window…';
+  }
+
+  S.skew = Date.now() / 1000 - st.now;
+  S.cursor = st.cursor;
+  const c = st.cursor;
+  if (c && c.source === 'feed') {
+    const key = c.key + '@' + c.track.at;
+    if (key !== S.trackKey) { S.trackKey = key; S.track = c.track; }
+    if (c.color) document.documentElement.style.setProperty('--c', c.color);
+    for (const k of c.clicks || []) if (k[0] > S.lastClick) { S.lastClick = k[0]; if (S.boxW) ripple(k[1], k[2]); }
+  } else { S.track = null; S.trackKey = ''; }
+  $('tag').textContent = (c && c.session) || st.session || (sel ? sel.label : '');
+  placeCursor();
+
+  // the latest actions, and an effect for each new one
+  const evs = st.events || [];
+  if (S.lastEvent === null) S.lastEvent = evs.length ? evs[evs.length - 1].time : 0;
+  for (const ev of evs) if (ev.time > S.lastEvent) { effect(ev); S.lastEvent = ev.time; }
+  const list = $('actions');
+  list.innerHTML = '';
+  evs.slice(-5).forEach((ev, i, arr) => {
+    const li = document.createElement('li');
+    li.textContent = ev.tool + (ev.what ? ' ' + ev.what : '');
+    if (i === arr.length - 1 && st.now - ev.time < 5) li.className = 'new';
+    list.appendChild(li);
+  });
+  if (sel && !sel.tapped && !(c && c.source === 'feed')) {
+    const li = document.createElement('li');
+    li.className = 'hint';
+    li.textContent = "This session's cua-driver doesn't go through cua-mcp-tap, so its cursor can't be shown";
+    list.appendChild(li);
+  }
+}
+
+// ── taking the window over ──
+const REASONS = { sign_in: 'a sign-in', irreversible: "an action that can't be undone", human_check: 'a human check', other: 'something' };
+
+function renderControl(ctl) {
+  S.ctl = ctl;
+  const bar = $('ctl'), held = ctl && ctl.held, hs = held && held.state, scr = $('screen');
+  scr.classList.toggle('can-touch', !!ctl && S.mode === 'watch');
+  scr.classList.toggle('driving', S.mode === 'take');
+  scr.title = ctl && S.mode === 'watch' ? 'Click the window to pause the agent before its next step, then decide whether to take over' : '';
+  if (!held) { bar.hidden = true; S.ctlSig = ''; return; }
+  const sig = [hs, held.reason, held.message, ctl.error && S.mode === 'watch' ? ctl.error : ''].join('|');
+  if (sig !== S.ctlSig) {
+    S.ctlSig = sig;
+    bar.className = 'ctl ' + hs;
+    let what, acts;
+    if (hs === 'asking') {
+      what = '<strong>The agent\'s next step is paused</strong><span>Click the window or type to take over. Otherwise the agent carries on in <b class="left"></b> s.</span>';
+      acts = '<button type="button" class="primary" data-act="take">Take over</button><button type="button" data-act="continue">Let the agent continue</button>';
+    } else if (hs === 'person') {
+      what = '<strong>You have this window</strong><span>The agent is waiting. Clicks on the picture go to the window, and so does typing.</span>';
+      acts = '<button type="button" class="primary" data-act="release">Hand back to the agent</button>';
+    } else if (hs === 'handed_off') {
+      what = '<strong>The agent needs you for ' + esc(REASONS[held.reason] || 'something') + '</strong>'
+        + (held.message ? '<q>' + esc(held.message) + '</q>' : '') + '<span>Do it in the window, then click “Hand back to the agent”.</span>';
+      acts = '<button type="button" class="primary" data-act="release">Hand back to the agent</button>';
+    } else {
+      what = '<strong>Handed back</strong><span>The agent carries on once it picks the window up again.</span>';
+      acts = '<button type="button" data-act="take">Take it back</button>';
+    }
+    if (ctl.error && S.mode === 'watch' && hs !== 'released') what += '<span class="err">No window to work in yet: ' + esc(ctl.error) + '</span>';
+    bar.innerHTML = '<div class="what">' + what + '</div><div class="acts">' + acts + '</div>';
+    for (const b of bar.querySelectorAll('button')) b.onclick = () => {
+      control(b.dataset.act);
+      if (b.dataset.act === 'take') $('keys').focus({ preventScroll: true });
+    };
+  }
+  const left = bar.querySelector('.left');
+  if (left) left.textContent = Math.max(0, Math.ceil(held.asks_until_ms / 1000 - (Date.now() / 1000 - S.skew)));
+  bar.hidden = false;
+}
+
+function flash(text) {
+  const t = $('toast');
+  t.textContent = text; t.hidden = false;
+  clearTimeout(flash.timer);
+  flash.timer = setTimeout(() => { t.hidden = true; }, 2800);
+}
+
+function post(path, body) {
+  return fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then((r) => r.json()).catch(() => ({ ok: false, error: "The viewer service didn't answer" }));
+}
+
+function control(action) {
+  const c = S.ctl;
+  if (!c) return;
+  post('api/control', { action, ns: c.ns, pid: c.pid, window_id: c.window_id }).then((r) => {
+    if (!r.ok) flash(r.error || "That didn't work");
+    poll(true);
+  });
+}
+
+// The person's input goes out one request at a time, in order; typed text waiting meanwhile goes as one.
+let inputs = Promise.resolve(), typed = '';
+function answered(r) {
+  if (!r) return;
+  if (r.stale) flash("That click landed on an old frame and wasn't sent. Click again on the new one.");
+  else if (r.ok === false) flash(r.error || "The window didn't get it");
+  poll(true);
+}
+function send(body) { inputs = inputs.then(() => post('api/input', body)).then(answered); }
+function sendText(text) {
+  typed += text;
+  inputs = inputs.then(() => {
+    const t = typed; typed = '';
+    return t ? post('api/input', { kind: 'text', text: t }) : null;
+  }).then(answered);
+}
+
+function fracOf(e) {
+  const r = $('frame').getBoundingClientRect();
+  return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))];
+}
+
+// A click waits 250 ms for a second one, so a double click goes out as one click with count 2 on the
+// frame both landed on.
+let pendingClick = null;
+$('screen').addEventListener('mousedown', (e) => {
+  const c = S.ctl;
+  if (!c || e.button === 1) return;
+  e.preventDefault();
+  if (S.mode === 'watch') {
+    const hs = c.held && c.held.state;
+    if (!hs || hs === 'released') control('touch');
+    return;
+  }
+  $('keys').focus({ preventScroll: true });
+  const [fx, fy] = fracOf(e);
+  ripple(fx, fy, true);
+  if (e.button === 2) { send({ kind: 'click', seq: S.tseq, fx, fy, button: 'right' }); return; }
+  if (pendingClick && e.detail >= 2) {
+    clearTimeout(pendingClick.timer);
+    const p = pendingClick; pendingClick = null;
+    send({ kind: 'click', seq: p.seq, fx: p.fx, fy: p.fy, count: 2 });
+    return;
+  }
+  const p = { seq: S.tseq, fx, fy };
+  p.timer = setTimeout(() => { if (pendingClick === p) { pendingClick = null; send({ kind: 'click', seq: p.seq, fx, fy }); } }, 250);
+  pendingClick = p;
+});
+$('screen').addEventListener('contextmenu', (e) => { if (S.mode === 'take') e.preventDefault(); });
+
+let wheelX = 0, wheelY = 0, wheelAt = 0;
+$('screen').addEventListener('wheel', (e) => {
+  if (S.mode !== 'take') return;
+  e.preventDefault();
+  wheelX += e.deltaX; wheelY += e.deltaY;
+  const now = Date.now(), big = Math.max(Math.abs(wheelX), Math.abs(wheelY));
+  if (big < 40 || now - wheelAt < 120) return;
+  const [fx, fy] = fracOf(e), across = Math.abs(wheelX) > Math.abs(wheelY);
+  const direction = across ? (wheelX > 0 ? 'right' : 'left') : (wheelY > 0 ? 'down' : 'up');
+  send({ kind: 'scroll', direction, amount: Math.min(5, Math.max(1, Math.round(big / 60))), fx, fy });
+  wheelX = wheelY = 0; wheelAt = now;
+}, { passive: false });
+
+const NAMED_KEYS = { Enter: 'return', Tab: 'tab', Escape: 'escape', Backspace: 'delete', ArrowUp: 'up', ArrowDown: 'down',
+                     ArrowLeft: 'left', ArrowRight: 'right', Home: 'home', End: 'end', PageUp: 'pageup', PageDown: 'pagedown' };
+function keyName(e) {
+  if (/^Key[A-Z]$/.test(e.code)) return e.code.slice(3).toLowerCase();
+  if (/^Digit[0-9]$/.test(e.code)) return e.code.slice(5);
+  if (/^F([1-9]|1[0-2])$/.test(e.key)) return e.key.toLowerCase();
+  if (e.key === ' ') return 'space';
+  return NAMED_KEYS[e.key] || (e.key.length === 1 ? e.key.toLowerCase() : null);
+}
+const keys = $('keys');
+keys.addEventListener('keydown', (e) => {
+  if (S.mode !== 'take' || e.isComposing || e.keyCode === 229) return;
+  if (['Meta', 'Control', 'Alt', 'Shift'].includes(e.key)) return;
+  const mods = [];
+  if (e.metaKey) mods.push('cmd');
+  if (e.ctrlKey) mods.push('ctrl');
+  if (e.altKey) mods.push('option');
+  const name = keyName(e);
+  if (!name) return;
+  if (mods.length || NAMED_KEYS[e.key] || /^F([1-9]|1[0-2])$/.test(e.key)) {
+    e.preventDefault();
+    if (e.shiftKey) mods.push('shift');
+    send({ kind: 'key', key: name, modifiers: mods });
+  }
+});
+keys.addEventListener('input', (e) => {
+  if (e.isComposing || !keys.value) return;
+  sendText(keys.value); keys.value = '';
+});
+keys.addEventListener('compositionend', () => { if (keys.value) { sendText(keys.value); keys.value = ''; } });
+
+let polling = false;
+async function poll(now) {
+  if (polling && !now) return;
+  polling = true;
+  try {
+    const r = await fetch('api/state' + (S.pinned ? '?agent=' + encodeURIComponent(S.pinned) : ''), { cache: 'no-store' });
+    if (r.ok) render(await r.json());
+    else { $('status').hidden = false; $('status').textContent = 'The viewer service failed (' + r.status + ')'; }
+  } catch (e) {
+    $('status').hidden = false;
+    $('status').textContent = "The viewer service isn't running. Start it again from Raycast.";
+  }
+  polling = false;
+}
+setInterval(poll, 220);
+poll();
+
+// ── the conversation ──
+// As the zenius sidebar shows its own agents: questions and answers as messages; each tool call a
+// line in a box of steps, its mark saying how it went; each stretch of thinking "Thought for 23s" and what
+// it was about, opening to what the agent thought; and, while the agent works between entries,
+// "Thinking 12s". A step's result comes later, as an update naming the step.
+const STEP_TIP = { running: 'Running', done: 'Done', unconfirmed: "Sent, but couldn't confirm it worked", noop: 'Seems to have had no effect',
+                   failed: 'Failed', stopped: 'Stopped partway' };
+function secs(ms) {
+  const s = Math.max(1, Math.round(ms / 1000));
+  if (s < 60) return s + 's';
+  if (s < 3600) return Math.floor(s / 60) + 'm' + (s % 60 ? ' ' + (s % 60) + 's' : '');
+  return Math.floor(s / 3600) + 'h' + (s % 3600 >= 60 ? ' ' + Math.floor((s % 3600) / 60) + 'm' : '');
+}
+function hhmmss(t) {
+  const d = new Date(t * 1000);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
+}
+function node(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function stepsBox(log) {
+  const last = log.lastElementChild;
+  return last && last.classList.contains('steps') ? last : log.appendChild(node('div', 'steps'));
+}
+function addStep(log, it) {
+  const row = node('div', 'step' + (it.cua ? ' cua' : ''));
+  row.dataset.id = it.id || '';
+  row.dataset.start = it.time || '';
+  row.dataset.tip = it.tip || '';
+  const line = node('div', 'line');
+  line.append(node('span', 'mark'), node('span', 'label', it.what || it.name || ''), node('span', 'took'));
+  row.appendChild(line);
+  fillStep(row, it);
+  stepsBox(log).appendChild(row);
+}
+function fillStep(row, it) {
+  const status = it.status || 'done';
+  row.dataset.status = status;
+  const bits = [STEP_TIP[status] || status];
+  if (row.dataset.tip && row.dataset.tip !== row.querySelector('.label').textContent) bits.push(row.dataset.tip);
+  if (row.dataset.start) bits.push('started ' + hhmmss(+row.dataset.start));
+  if (it.ms != null) bits.push('took ' + (it.ms < 1000 ? 'under 1s' : secs(it.ms)));
+  row.title = bits.join(' · ');
+  row.querySelector('.took').textContent = '';
+  let sub = row.querySelector('.sub');
+  if (it.detail && status !== 'done') {
+    if (!sub) sub = row.appendChild(node('div', 'sub'));
+    sub.textContent = it.detail;
+  } else if (sub) sub.remove();
+}
+function thoughtWords(ms) { return ms == null ? 'Thought' : 'Thought for ' + secs(ms); }
+function addThought(log, it) {
+  const last = log.lastElementChild;
+  const host = last && last.classList.contains('steps') ? last : log;
+  const head = node('span', 'head');
+  head.appendChild(node('span', 'label', thoughtWords(it.ms)));
+  let t;
+  if (it.text) {
+    head.appendChild(node('span', 'title', it.title ? ': ' + it.title : ''));
+    t = node('details', 'thought');
+    const sum = node('summary');
+    sum.appendChild(head);
+    if (it.title) sum.title = it.title;
+    const body = node('div', 'body');
+    body.innerHTML = md(it.text.length > 20000 ? it.text.slice(0, 20000) + '…' : it.text);
+    t.append(sum, body);
+  } else {
+    t = node('div', 'thought');
+    t.title = 'Only the time of this thinking was recorded, not what it said';
+    t.appendChild(node('div', 'line')).appendChild(head);
+  }
+  t.dataset.id = it.id || '';
+  host.appendChild(t);
+}
+function applyUpdate(log, u) {
+  const target = u.id ? log.querySelector('[data-id="' + CSS.escape(u.id) + '"]') : null;
+  if (!target) return;
+  if (target.classList.contains('thought')) {
+    if (u.ms != null) target.querySelector('.label').textContent = thoughtWords(u.ms);
+  } else fillStep(target, u);
+}
+// "Thinking 12s" while the agent works between entries: the last row, in the steps' box after a step.
+function placeLive(log) {
+  const L = S.live;
+  if (!L || L.phase !== 'think' || !L.since) { if (S.liveEl) S.liveEl.remove(); return; }
+  if (!S.liveEl) {
+    S.liveEl = node('div', 'thought live');
+    const head = node('span', 'head');
+    head.append(node('span', 'label', 'Thinking'), node('span', 'time', ''));
+    S.liveEl.appendChild(node('div', 'line')).appendChild(head);
+  }
+  const last = log.lastElementChild === S.liveEl ? S.liveEl.previousElementSibling : log.lastElementChild;
+  (last && last.classList.contains('steps') ? last : log).appendChild(S.liveEl);
+  tickLive();
+}
+function tickLive() {
+  const now = (Date.now() + (S.skew || 0)) / 1000;
+  if (S.liveEl && S.liveEl.isConnected && S.live) {
+    const s = Math.floor(now - S.live.since);
+    S.liveEl.querySelector('.time').textContent = s >= 1 ? ' ' + secs(s * 1000) : '';
+  }
+  for (const row of $('log').querySelectorAll('.step[data-status="running"]')) {
+    const s = Math.floor(now - (+row.dataset.start || now));
+    row.querySelector('.took').textContent = s >= 2 ? secs(s * 1000) : '';
+  }
+}
+setInterval(tickLive, 250);
+function addItems(c) {
+  const log = $('log');
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  if (S.liveEl) S.liveEl.remove();
+  if (c.skipped) addNote(log, (c.skipped === 1 ? '1 earlier entry' : c.skipped + ' earlier entries') + ' not shown');
+  if (c.note) addNote(log, c.note);
+  for (const it of c.items) {
+    if (it.role === 'tool') addStep(log, it);
+    else if (it.role === '_update') applyUpdate(log, it);
+    else if (it.role === 'thinking') addThought(log, it);
+    else if (it.role === 'note') addNote(log, it.text);
+    else {
+      const d = node('div', 'msg ' + it.role);
+      if (it.role === 'assistant') d.innerHTML = md(it.text);
+      else {
+        d.textContent = it.text.length > 4000 ? it.text.slice(0, 4000) + '…' : it.text;
+        if (it.time) d.appendChild(node('time', null, hhmm(it.time)));
+      }
+      log.appendChild(d);
+    }
+  }
+  S.live = c.live || null;
+  S.liveSig = c.live_sig || '';
+  if (c.now) S.skew = c.now * 1000 - Date.now();
+  placeLive(log);
+  if (atBottom || c.first) log.scrollTop = log.scrollHeight;
+}
+function addNote(log, text) {
+  log.appendChild(node('div', 'note', text));
+}
+async function pollChat() {
+  // The server holds this request until the conversation has something new, so replies, thoughts
+  // and actions show as soon as the agent writes them; the next request goes out right after.
+  const want = S.selected;
+  let wait = 1000;
+  if (want) {
+    const first = want !== S.chatFor;
+    if (first) { S.chatFor = want; S.chatNext = 0; S.liveSig = ''; S.live = null; $('log').innerHTML = ''; }
+    const ctl = S.chatAbort = new AbortController();
+    try {
+      const r = await fetch('api/chat?agent=' + encodeURIComponent(want) + '&since=' + S.chatNext + '&wait=1' +
+                            '&live=' + encodeURIComponent(S.liveSig || ''),
+                            { cache: 'no-store', signal: ctl.signal });
+      const c = r.ok ? await r.json() : null;
+      if (c && c.agent === S.chatFor && S.chatFor === want) {
+        c.first = first;
+        if (!first) { c.skipped = 0; c.note = null; }
+        addItems(c);
+        S.chatNext = c.next;
+        const sel = document.querySelector('.pill[aria-pressed="true"] span:nth-child(2)');
+        $('chat-who').textContent = sel ? sel.textContent : '';
+      }
+      if (c) wait = 30;
+    } catch (e) {
+      if (ctl.signal.aborted) wait = 0;  // switched agents: ask for the new one now
+      /* otherwise the state poll reports a dead server */
+    }
+    if (S.chatAbort === ctl) S.chatAbort = null;
+  } else if (S.chatFor) {
+    S.chatFor = null; $('log').innerHTML = ''; $('chat-who').textContent = '';
+  }
+  setTimeout(pollChat, wait);
+}
+pollChat();
+</script>
+</body>
+</html>
