@@ -9,6 +9,9 @@ const env = (globalThis as { process?: { env?: Record<string, string | undefined
 const wanted = (env.DESKMATE_E2E ?? "").split(",");
 const BASE = "http://127.0.0.1:47811/testtoken/";
 const QUESTION = "Don't use any tools. Answer in one sentence: what is 1 plus 1?";
+/** A real agent's test, whose thinking alone can take half a minute (Claude at its default effort): the waits inside
+ * it have their own limits, up to three minutes, which nsh's default 30 s per test would cut short. */
+const REAL_AGENT_MS = 240_000;
 /** The version CuaDriverLocal.app reports (`cua-driver-local --version`): the upstream release the fork last merged. */
 const DRIVER_VERSION = env.DESKMATE_DRIVER_VERSION ?? "0.75.4";
 
@@ -76,7 +79,7 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
     const named = () => !app.shows(`label:Tasks >> text:${QUESTION}`);
     if (kind === "claude") await app.waitUntil(named, { timeout: 30000 });
     console.log(`${label} task name: ${named() ? "the agent's own" : "the question"}`);
-  });
+  }, REAL_AGENT_MS);
 }
 
 // Claude's own AskUserQuestion, which it uses before a step that can't be undone: the adapter sends it as a form, the
@@ -98,7 +101,7 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
   const after = app.texts();
   console.log(`Claude then: ${after.slice(-3).join(" | ")}`);
   expect(after.some((t) => /coffee/i.test(t) && !/tea or coffee/i.test(t) && !t.startsWith("Claude asks"))).toBe(true);
-});
+}, REAL_AGENT_MS);
 
 // One read-only cua-driver call through the driver the app hands Claude (CuaDriverLocal.app when it is ready).
 // If Claude asks first, the test refuses: it never approves a real agent's request.
@@ -121,7 +124,7 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
   console.log(`Claude tool screen: ${texts.join(" | ")}`);
   expect(texts.some((t) => t.includes("Read screen size"))).toBe(true);
   expect(texts.some((t) => t.includes("Error:") || t.includes("Couldn't start"))).toBe(false);
-});
+}, REAL_AGENT_MS);
 
 /** Runs one task to the end, refusing any approval it asks for; returns what the screen says. */
 async function runTask(app: Awaited<ReturnType<typeof setUp>>, label: string, text: string): Promise<string[]> {
@@ -149,7 +152,7 @@ async function runTask(app: Awaited<ReturnType<typeof setUp>>, label: string, te
   console.log(`Claude shim screen: ${texts.join(" | ")}`);
   expect(texts.some((t) => t.includes("io.github.zhuconv.deskmate/bin/cua-driver") || t.includes("CuaDriverLocal.app/Contents/MacOS/cua-driver-local"))).toBe(true);
   expect(texts.some((t) => t.includes(DRIVER_VERSION))).toBe(true);
-});
+}, REAL_AGENT_MS);
 
 // Codex gets the patched driver in place of its config.toml entry: health_report's first line names the version.
 (wanted.includes("codex-driver") ? test : test.skip)("Codex calls the patched cua-driver through ACP", async () => {
@@ -157,4 +160,4 @@ async function runTask(app: Awaited<ReturnType<typeof setUp>>, label: string, te
   const texts = await runTask(app, "Codex", "Call the cua-driver health_report tool once, then tell me the first line of its result exactly. Don't call any other tool or run commands.");
   console.log(`Codex driver screen: ${texts.join(" | ")}`);
   expect(texts.some((t) => t.includes(DRIVER_VERSION))).toBe(true);
-});
+}, REAL_AGENT_MS);
