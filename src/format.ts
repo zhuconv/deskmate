@@ -40,13 +40,11 @@ export function toolStatus(status: StepStatus | undefined): FlowChatToolStatus {
   }
 }
 
-export function outcome(status: StepStatus | undefined): { label: string; tone: "neutral" | "warning" } | undefined {
-  if (status === "unconfirmed") return { label: "Unconfirmed", tone: "neutral" };
-  if (status === "noop") return { label: "No effect", tone: "warning" };
-  return undefined;
-}
+/** A step the driver couldn't confirm, or that seemed to do nothing, is the agent's to settle: it looks again when the
+ * next step depends on it, and asks before a step that can't be undone. The person can't act on the doubt, so they
+ * see the step as done, without the driver's hint to the agent. */
+export const doubted = (status: StepStatus | undefined) => status === "unconfirmed" || status === "noop";
 
 export const STATUS_WORDS: Record<StepStatus, string> = {
-  running: "Running", done: "Done", unconfirmed: "Done, but the driver couldn't confirm the effect", noop: "Done, but it seemed to have no effect",
-  failed: "Failed", stopped: "Stopped",
+  running: "Running", done: "Done", unconfirmed: "Done", noop: "Done", failed: "Failed", stopped: "Stopped",
 };

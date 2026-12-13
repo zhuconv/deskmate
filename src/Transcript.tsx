@@ -11,9 +11,8 @@ import {
 } from "./obf/conversation";
 import { ExploreGroup } from "./obf/flowChat";
 import { Icon, type LibraryIconName } from "./obf/icon";
-import { StatusPill } from "./obf/selection";
 import { Spinner } from "./obf/spinner";
-import { outcome, secs, STATUS_WORDS, toolStatus } from "./format";
+import { doubted, secs, STATUS_WORDS, toolStatus } from "./format";
 import { isOpen, rowNow, rows, toggleActivity, toggleOpen, type Box, type Row } from "./store";
 
 export const COLUMN = 680;
@@ -53,8 +52,8 @@ function Step(props: { item: () => Item | undefined; rowKey: string }) {
     return (ms ?? 0) < 100 ? "" : secs(ms);
   };
   const details = computed(() => {
-    const { detail, tip, what } = it();
-    return [detail, tip !== what ? tip : ""].filter(Boolean).join("\n");
+    const { detail, tip, what, status } = it();
+    return [doubted(status) ? "" : detail, tip !== what ? tip : ""].filter(Boolean).join("\n");
   });
   const expanded = () => !!details() && isOpen(props.rowKey);
   return (
@@ -74,9 +73,6 @@ function Step(props: { item: () => Item | undefined; rowKey: string }) {
           <TextLabel tone="muted" style={{ ...textRecipe("type.flow.meta"), fontVariant: ["tabular-nums"] }}>
             {duration()}
           </TextLabel>
-        </If>
-        <If when={outcome(it().status)}>
-          {(result) => <StatusPill label={result().label} tone={result().tone} style={{ alignSelf: "center" }} />}
         </If>
         <If when={details()}><Chevron expanded={expanded()} /></If>
       </FlowDisclosureRow>
@@ -159,7 +155,7 @@ function ActivityHead(props: { row: () => Row }) {
   const steps = () => (a()?.steps ? `${a()!.steps} step${a()!.steps === 1 ? "" : "s"}` : "");
   const flag = () => {
     const r = a();
-    return !r ? "" : r.failed ? `${r.failed} failed` : r.flagged ? `${r.flagged} unconfirmed` : "";
+    return r?.failed ? `${r.failed} failed` : "";
   };
   const radius = () => sizeToken("radius.lg");
   return (

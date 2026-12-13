@@ -36,7 +36,9 @@ withAgent("sends a task, shows its thinking and steps, asks before a click, then
   await openWork(app);
   const done = app.texts();
   expect(has(done, "Click text field “Date”")).toBe(true);
-  expect(has(done, "Unconfirmed")).toBe(true);
+  // The driver couldn't confirm the click: the agent's to settle, so the person sees no flag for it.
+  expect(has(done, "Unconfirmed")).toBe(false);
+  expect(has(done, "unconfirmed")).toBe(false);
   expect(has(done, "Thought for")).toBe(true);
   expect(has(done, "Needs your approval")).toBe(false);
   await app.waitFor("text:2026-12-08");
@@ -71,6 +73,26 @@ withAgent("goes by its first message until the agent names the conversation, the
   await app.waitFor("text:Test agent asks to click text field “Date”", { timeout: 15000 });
   await app.press("text:Deny");
   await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 15000 });
+});
+
+withAgent("asks before a step that can't be undone, with the agent's own answers; Skip passes on it", async () => {
+  const app = await setUp();
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
+  await app.type("id:composer", "Send Alex the expense report");
+  await app.submit("id:composer");
+  await app.waitFor("id:approval >> text:Test agent asks: Send “The expense report is attached” to Alex in Messages?",
+    { timeout: 15000 });
+  expect(app.shows("label:Needs approval")).toBe(true);
+  expect(app.shows("id:approval >> text:Send")).toBe(true);
+  await app.press("id:approval >> text:Don't send");
+  await app.waitFor("text:You answered Don't send.", { timeout: 15000 });
+  expect(app.shows("id:approval")).toBe(false);
+  await app.type("id:composer", "Send it after all");
+  await app.submit("id:composer");
+  await app.waitFor("id:approval >> text:Skip", { timeout: 15000 });
+  await app.press("id:approval >> text:Skip");
+  await app.waitFor("text:You skipped the question, so I sent nothing.", { timeout: 15000 });
 });
 
 withAgent("queues a message while the agent works, and stops a turn", async () => {

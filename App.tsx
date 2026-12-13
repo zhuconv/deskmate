@@ -72,9 +72,16 @@ const OPTION_WORDS: Record<string, string> = {
 // macOS puts the default button last: refusals first, then Always allow, then Allow.
 const OPTION_ORDER: Record<string, number> = { reject_always: 0, reject_once: 1, allow_always: 2, allow_once: 3 };
 
-/** The agent asks before a step: a sheet that slides down from the toolbar, with the agent's own options. */
-function ApprovalSheet(props: { approval: () => Approval; who: string; onAnswer: (optionId: string | null) => void }) {
+/** The agent asks before a step: a sheet that slides down from the toolbar, with the agent's own options. Or it asks
+ * the person a question (before a step that can't be undone, say): the question and its answers, and Skip. */
+function ApprovalSheet(props: {
+  approval: () => Approval; who: string; onAnswer: (optionId: string | null) => void; onChoose: (index: number | null) => void;
+}) {
   const options = () => props.approval().options.slice().sort((a, b) => (OPTION_ORDER[a.kind] ?? 1.5) - (OPTION_ORDER[b.kind] ?? 1.5));
+  const choices = () => props.approval().choices;
+  const heading = () => (choices()
+    ? `${props.who} asks: ${props.approval().what}`
+    : `${props.who} asks to ${props.approval().what.replace(/^./, (c) => c.toLowerCase())}`);
   return (
     <View style={{ position: "absolute", top: TOOLBAR, left: 0, right: 0, alignItems: "center", zIndex: 10 }}>
       <View role="alertdialog" accessibilityLabel="Approval" testID="approval"
@@ -82,23 +89,33 @@ function ApprovalSheet(props: { approval: () => Approval; who: string; onAnswer:
           backgroundColor: token("color.surface.raised"), borderWidth: sizeToken("border.width.default"), borderTopWidth: 0,
           borderColor: token("color.border.default"), borderBottomLeftRadius: sizeToken("radius.lg"),
           borderBottomRightRadius: sizeToken("radius.lg"), boxShadow: token("shadow.overlay") }}>
-        <TextLabel style={{ ...textRecipe("type.flow.control"), fontWeight: "600" }}>
-          {`${props.who} asks to ${props.approval().what.replace(/^./, (c) => c.toLowerCase())}`}
-        </TextLabel>
+        <TextLabel style={{ ...textRecipe("type.flow.control"), fontWeight: "600" }}>{heading()}</TextLabel>
         <If when={props.approval().detail}>
           <TextLabel tone="secondary" style={textRecipe("type.flow.support")}>{props.approval().detail}</TextLabel>
         </If>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: space(2), paddingTop: space(1) }}>
-          <If when={options().length} else={<Button label="Deny" size="sm" onPress={() => props.onAnswer(null)} />}>
-            <Each of={options()} key={(option) => option.optionId}>
-              {(option) => (
-                <Button label={OPTION_WORDS[option().kind] ?? option().name} size="sm"
-                  variant={option().kind === "allow_once" ? "primary" : "outline"}
-                  onPress={() => props.onAnswer(option().optionId)} />
-              )}
-            </Each>
-          </If>
-        </View>
+        <If when={choices()} else={
+          <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: space(2), paddingTop: space(1) }}>
+            <If when={options().length} else={<Button label="Deny" size="sm" onPress={() => props.onAnswer(null)} />}>
+              <Each of={options()} key={(option) => option.optionId}>
+                {(option) => (
+                  <Button label={OPTION_WORDS[option().kind] ?? option().name} size="sm"
+                    variant={option().kind === "allow_once" ? "primary" : "outline"}
+                    onPress={() => props.onAnswer(option().optionId)} />
+                )}
+              </Each>
+            </If>
+          </View>
+        }>
+          {(list) => (
+            // The agent's answers in its own order, none made the default: going ahead is the person's call.
+            <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: space(2), paddingTop: space(1) }}>
+              <Button label="Skip" size="sm" variant="ghost" onPress={() => props.onChoose(null)} />
+              <Each of={list().map((label, index) => ({ label, index }))} key={(c) => `${c.index}:${c.label}`}>
+                {(c) => <Button label={c().label} size="sm" variant="outline" onPress={() => props.onChoose(c().index)} />}
+              </Each>
+            </View>
+          )}
+        </If>
       </View>
     </View>
   );
@@ -260,7 +277,7 @@ function Main() {
       <ChatView />
       <If when={shownTask()?.approval()}>
         {(approval) => <ApprovalSheet approval={approval} who={shownTask()?.agentName ?? "The agent"}
-          onAnswer={(id) => shownTask()?.answer(id)} />}
+          onAnswer={(id) => shownTask()?.answer(id)} onChoose={(index) => shownTask()?.choose(index)} />}
       </If>
     </View>
   );

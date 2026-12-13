@@ -11,6 +11,8 @@
 //   "which model"  answers with the model and the effort the session runs on.
 //   "titled"   also names the session a moment in (session_info_update), once, as claude-agent-acp does with
 //              the title Claude Code gives a session.
+//   "send"     asks before sending (elicitation/create), as claude-agent-acp sends Claude's AskUserQuestion: only
+//              when the app said it shows forms, as the adapter offers the tool only then. Says what the answer was.
 //
 // Its sessions report a model and an effort as config options, shaped as claude-agent-acp's are (a "default" that
 // names its model in its description, versioned models, an older generation), and take session/set_config_option.
@@ -20,6 +22,7 @@ let nextId = 1000;
 const waiting = new Map();
 let cancelled = null; // resolves the running prompt's cancel
 let titled = false; // the session has its name
+let forms = false; // the app said it shows forms (initialize: clientCapabilities.elicitation.form)
 
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -168,6 +171,27 @@ async function prompt(id, params) {
     setTimeout(() => update(sessionId, { sessionUpdate: "session_info_update", title: "Expense form date",
       updatedAt: new Date().toISOString() }), 1500);
   }
+  if (/\bsend\b/i.test(text)) {
+    live.message = "m-send";
+    let said = "I can't ask you here, so I sent nothing.";
+    if (forms) {
+      // claude-agent-acp's shape: a question_<n> field per question, its own free-text "Other" beside it.
+      const answer = await request("elicitation/create", {
+        mode: "form", sessionId, toolCallId: "ask1", message: "Send “The expense report is attached” to Alex in Messages?",
+        requestedSchema: { type: "object", properties: {
+          question_0: { type: "string", title: "Send message", oneOf: [
+            { const: "Send", title: "Send", description: "Alex gets it now" }, { const: "Don't send", title: "Don't send" }] },
+          question_0_custom: { type: "string", title: "Other", description: "Type your own answer (optional)." },
+        } },
+      });
+      said = answer?.action === "accept" ? `You answered ${answer.content?.question_0 ?? "nothing"}.`
+        : answer?.action === "decline" ? "You skipped the question, so I sent nothing." : "The question was withdrawn.";
+    }
+    if (!live.stop) await stream(sessionId, "agent_message_chunk", said, 2, 20, live);
+    cancelled = null;
+    send({ id, result: { stopReason: live.stop ? "cancelled" : "end_turn" } });
+    return;
+  }
   const work = /stress/i.test(text) ? stress(sessionId, live)
     : /\bscript\b/i.test(text) ? scripted(sessionId, text, live) : normal(sessionId, text, live);
   await Promise.race([work, stopped]);
@@ -186,6 +210,7 @@ lines.on("line", (line) => {
   }
   switch (message.method) {
     case "initialize":
+      forms = !!message.params?.clientCapabilities?.elicitation?.form;
       send({ id: message.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: false }, authMethods: [],
         agentInfo: { name: "fake-agent", version: "0.0.1" } } });
       break;

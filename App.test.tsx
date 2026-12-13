@@ -81,23 +81,24 @@ test("shows the agents and the conversation, a finished turn's work folded to on
   const texts = app.texts();
   expect(texts).toContain("Fill in expense report");
   expect(texts).toContain("Tidy up Downloads");
-  // The turn ended: its thought and steps fold under one line that counts them and flags the unconfirmed one.
+  // The turn ended: its thought and steps fold under one line that counts them. The step the driver couldn't confirm
+  // is the agent's to settle, not flagged to the person.
   expect(texts).toContain("Worked for 6s");
   expect(texts).toContain("· 3 steps");
-  expect(texts).toContain("· 1 unconfirmed");
+  expect(texts).not.toContain("· 1 unconfirmed");
   expect(texts).not.toContain("Looked at 2 things");
   expect(texts.some((t) => t.includes("not submitted yet"))).toBe(true);
   await app.press("text:Worked for 6s");
   await app.waitFor("text:Looked at 2 things");
   expect(app.texts()).toContain("Click “Date”");
-  expect(app.texts()).toContain("Unconfirmed");
+  expect(app.texts()).not.toContain("Unconfirmed");
   expect(app.texts()).toContain("Thought for 4s");
   await app.press("text:Thought for 4s");
   await app.waitFor("text:Fill date, category and amount in that order.");
   await app.press("text:Looked at 2 things");
   await app.waitFor("text:List windows of Expenses");
-  await app.press("text:Click “Date”");
-  await app.waitFor("text:Done, but the driver couldn't confirm the effect\nThe window did not report a change.");
+  // The driver's hint was for the agent: the step has nothing more to open.
+  expect(app.texts().some((t) => t.includes("The window did not report a change."))).toBe(false);
 });
 
 test("step timings stay beside actions and thoughts have a quieter summary in both themes", async () => {

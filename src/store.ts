@@ -5,7 +5,7 @@ import { closeTasks, findTask, startTask, taskList, type Task } from "./tasks";
 import type { AgentKind } from "./acp/agents";
 import type { AgentWindow } from "./acp/updates";
 import { endWatch, type AgentAt } from "./watch";
-import { outcome, toolStatus } from "./format";
+import { toolStatus } from "./format";
 
 /** What the main column shows: a task the app started, a session the server reads (null: its pick), or a new task. */
 export type Selection = { kind: "server"; id: string | null } | { kind: "task"; id: string } | { kind: "new" };
@@ -18,8 +18,7 @@ export type Row =
   | { key: string; kind: "live"; since: number; label?: string | null; box?: Box }
   | Activity;
 /** The head of a turn's work: its thoughts and steps fold under it, open while the agent works. */
-export type Activity = { key: string; kind: "activity"; steps: number; ms: number; live: boolean; flagged: number; failed: number;
-  open: boolean };
+export type Activity = { key: string; kind: "activity"; steps: number; ms: number; live: boolean; failed: number; open: boolean };
 
 const agents = signal<api.Agent[]>([]);
 const selection = signal<Selection>({ kind: "server", id: null });
@@ -168,7 +167,7 @@ function foldActivities(flat: Row[], chosen: Record<string, boolean>, busy: bool
     const key = `a${work[0].key}`;
     const open = chosen[key] ?? live;
     out.push({ key, kind: "activity", steps: tools.length, ms: [...tools, ...thoughts].reduce((a, t) => a + (t.ms ?? 0), 0), live,
-      flagged: tools.filter((t) => outcome(t.status)).length, failed: tools.filter((t) => toolStatus(t.status) === "error").length, open });
+      failed: tools.filter((t) => toolStatus(t.status) === "error").length, open });
     if (open) work.forEach((r, i) => out.push({ ...r, box: i === work.length - 1 ? "last" : "mid" } as Row));
     work = [];
   };

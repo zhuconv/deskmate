@@ -11,6 +11,7 @@ import {
 import {
   addNote, addUser, applyUpdate, describeCall, endTurn, liveOf, newConversation, promptSent, type AgentWindow, type Conversation,
 } from "./acp/updates";
+import { formQuestions, type FormQuestion, type FormSchema } from "./acp/forms";
 import { oneLine } from "./labels";
 
 export type TaskState = "starting" | "working" | "asking" | "idle" | "failed" | "ended";
@@ -25,6 +26,9 @@ export interface Approval {
   what: string;
   detail: string;
   options: PermissionOption[];
+  /** A question instead of a step to allow (a form the agent sends: Claude's AskUserQuestion comes so): the answers
+   * it offers, one button each. */
+  choices?: string[];
 }
 
 // While the agent streams, the rows change at most this often: chunks between two looks are drawn together.
@@ -72,6 +76,8 @@ export class Task {
   private firstMessage = "";
   private readonly convo: Conversation = newConversation(homedir());
   private reply: ((result: unknown) => void) | null = null;
+  /** The form the agent waits on (reply answers it): its questions, the one on show, the answers so far. */
+  private form: { questions: FormQuestion[]; at: number; content: Record<string, unknown> } | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private working = false;
   private closing = false;
@@ -187,11 +193,48 @@ export class Task {
     const reply = this.reply;
     if (!reply) return;
     this.reply = null;
+    const form = this.form;
+    this.form = null;
     batch(() => {
       this.approval.set(null);
       if (this.working) this.state.set("working");
     });
-    reply({ outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } });
+    // A question still open when the turn stops, or another comes, is withdrawn.
+    if (form) reply({ action: "cancel" });
+    else reply({ outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" } });
+  }
+
+  /** The person's answer to the question on show: the next question of the form comes, or the form goes back with
+   * every answer. null is Skip: the agent hears that the person passed on it. */
+  choose(index: number | null) {
+    const form = this.form;
+    const reply = this.reply;
+    if (!form || !reply) return;
+    const question = form.questions[form.at];
+    if (index !== null && question?.choices[index]) form.content[question.key] = question.choices[index].value;
+    form.at += 1;
+    if (index !== null && form.at < form.questions.length) {
+      this.showQuestion();
+      return;
+    }
+    this.form = null;
+    this.reply = null;
+    batch(() => {
+      this.approval.set(null);
+      if (this.working) this.state.set("working");
+    });
+    reply(index === null ? { action: "decline" } : { action: "accept", content: form.content });
+  }
+
+  private showQuestion() {
+    const form = this.form;
+    const question = form?.questions[form.at];
+    if (!form || !question) return;
+    const of = form.questions.length > 1 ? `Question ${form.at + 1} of ${form.questions.length}` : "";
+    batch(() => {
+      this.approval.set({ what: question.text, detail: of, options: [], choices: question.choices.map((c) => c.label) });
+      this.state.set("asking");
+    });
   }
 
   /** The person picked one of its agent's models, with an effort or with the model's own (zenius's pickModel). The
@@ -217,7 +260,8 @@ export class Task {
     conn.onExit = () => this.exited();
     await conn.request("initialize", {
       protocolVersion: 1,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      // Forms: the questions an agent asks the person (Claude's AskUserQuestion), shown in the approval sheet.
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} } },
       clientInfo: { name: "deskmate", title: "Deskmate", version: "0.1.0" },
     }, 30_000);
     const params = await sessionParams(this.kind, cwd, this.tag ?? null);
@@ -422,6 +466,7 @@ export class Task {
   }
 
   private requested(method: string, params: unknown): Promise<unknown> {
+    if (method === "elicitation/create") return this.asked(params);
     if (method !== "session/request_permission") return Promise.reject(new RpcError(-32601, `${method} is not supported`));
     const p = params as { toolCall?: { toolCallId?: string; title?: string }; options?: PermissionOption[] };
     this.answer(null); // one question at a time: an older one still open is refused
@@ -435,6 +480,23 @@ export class Task {
         this.approval.set({ what, detail, options: Array.isArray(p.options) ? p.options : [] });
         this.state.set("asking");
       });
+      this.flush(true);
+    });
+  }
+
+  /** The agent asks the person something with a form (ACP elicitation/create; claude-agent-acp sends Claude's
+   * AskUserQuestion so, as it does before a step that can't be undone). Its questions come one at a time in the
+   * approval sheet. A form no button can answer is declined: the agent hears the person passed on it. */
+  private asked(params: unknown): Promise<unknown> {
+    const p = params as { mode?: string; message?: string; requestedSchema?: FormSchema };
+    const questions = p.mode === "form" ? formQuestions(p.requestedSchema, p.message ?? "") : [];
+    if (!questions.length) return Promise.resolve({ action: "decline" });
+    this.answer(null); // one question at a time: an older one still open is refused
+    this.form = { questions, at: 0, content: {} };
+    return new Promise((resolve) => {
+      this.reply = resolve;
+      this.askedAt = Date.now() / 1000;
+      this.showQuestion();
       this.flush(true);
     });
   }

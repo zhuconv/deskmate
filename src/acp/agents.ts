@@ -150,14 +150,16 @@ export const CLAUDE_DISALLOWED = ["mcp__cua-driver__agent_display", "Bash(cua-dr
 
 /** Claude's own setup in the app's tasks, beside our driver, as cua-driver-bench sets up its agent
  * (libs/cua-driver-bench RUNNER.md): of its built-in tools only Skill, Read (the cua-driver skill's files only, see
- * ensureClaudeWorkspace) and ToolSearch, which loads the driver's tools (they're deferred); of the settings only the
- * work folder's, which hold that skill and the Read rule; no CLAUDE.md and no auto memory. None of the person's own
+ * ensureClaudeWorkspace) and ToolSearch, which loads the driver's tools (they're deferred), plus AskUserQuestion: the
+ * adapter sends its questions to the app as a form (the app says it shows forms), for the person to answer before a
+ * step that can't be undone. Of the settings only the work folder's, which hold that skill and the Read rule; no
+ * CLAUDE.md and no auto memory. None of the person's own
  * Claude Code setup: their CLAUDE.md, skills, plugins and hooks are for their own sessions, and with them the agent
  * thinks some ten times longer (12-10: the Anarlog task took 551-571 s with them, 27-57 s without). The adapter
  * still starts the session in their permission mode: it reads that itself. No follow-up prompt suggestions: each
  * costs a model call after the turn, and the app shows none. */
 const CLAUDE_SETUP = {
-  tools: ["Skill", "Read", "ToolSearch"],
+  tools: ["Skill", "Read", "ToolSearch", "AskUserQuestion"],
   settingSources: ["project"],
   promptSuggestions: false,
   env: { CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" },
@@ -189,6 +191,14 @@ export function claudeSystemPrompt(now = new Date()): string {
       + "instead of separate calls. A failed call throws with the script line and the nearest elements; fix the script "
       + "and run it again from the step that failed. Use run_steps or single tools only for one-off actions. Pass "
       + "\"timeout_ms\": 120000 on every run_script call.",
+    "- A click, scroll or typing can come back unverifiable: the input went out, but the driver couldn't see its "
+      + "effect. When your next step depends on it, look again yourself; otherwise carry on. Don't report unconfirmed "
+      + "steps to the user: they can't act on them.",
+    "- Before any step that can't be undone, ask the user with AskUserQuestion and wait for the answer: sending a "
+      + "message, an email or an invitation, posting or publishing, submitting a form that someone else receives, paying "
+      + "or buying, deleting something for good. Say exactly what will happen (who gets which text, what is paid to "
+      + "whom), and offer to go ahead or not. Steps that can be undone need no question: scrolling, opening, moving or "
+      + "closing windows, switching views, creating, renaming or moving folders, notes and templates.",
     "- When you finish, say what you did and what you found. If you can't go on without the user, stop and ask them.",
   ].join("\n");
 }

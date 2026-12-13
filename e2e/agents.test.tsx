@@ -1,5 +1,6 @@
 // The real agents through ACP, each a short model call:
 //   DESKMATE_E2E=claude,agy,codex nsh test e2e/agents.test.tsx                 a question with no tools
+//   DESKMATE_E2E=claude-ask nsh test e2e/agents.test.tsx                        Claude asks with AskUserQuestion; the test answers
 //   DESKMATE_E2E=claude-tool,claude-shim,codex-driver nsh test e2e/agents.test.tsx   (needs CuaDriverLocal.app, see src/acp/agents.ts)
 //                                                                                    the patched cua-driver, read-only
 import { expect, open, test } from "nsh/test";
@@ -77,6 +78,27 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
     console.log(`${label} task name: ${named() ? "the agent's own" : "the question"}`);
   });
 }
+
+// Claude's own AskUserQuestion, which it uses before a step that can't be undone: the adapter sends it as a form, the
+// app shows the question with Claude's answers, and the pick goes back. A harmless question; no app is touched.
+(wanted.includes("claude-ask") ? test : test.skip)("Claude asks through AskUserQuestion and the app shows it", async () => {
+  const app = await setUp();
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
+  await app.type("id:composer", "Don't use any cua-driver tools. Use AskUserQuestion once to ask me whether I want tea or "
+    + "coffee, with exactly those two options, then tell me in one sentence what I answered.");
+  await app.submit("id:composer");
+  await app.waitUntil(() => app.shows("id:approval") || !app.shows("label:Stop"), { timeout: 120000 });
+  const asked = app.texts().filter((t) => t.startsWith("Claude asks"));
+  console.log(`Claude asked: ${asked.join(" | ") || "nothing"}; screen: ${app.texts().join(" | ")}`);
+  const coffee = app.texts().find((t) => /^coffee\b/i.test(t));
+  expect(coffee !== undefined).toBe(true);
+  await app.press(`id:approval >> text:${coffee}`);
+  await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 120000 });
+  const after = app.texts();
+  console.log(`Claude then: ${after.slice(-3).join(" | ")}`);
+  expect(after.some((t) => /coffee/i.test(t) && !/tea or coffee/i.test(t) && !t.startsWith("Claude asks"))).toBe(true);
+});
 
 // One read-only cua-driver call through the driver the app hands Claude (CuaDriverLocal.app when it is ready).
 // If Claude asks first, the test refuses: it never approves a real agent's request.
