@@ -12,7 +12,7 @@ import { AGENT_LABELS, offeredKinds, type AgentKind } from "./src/acp/agents";
 import { LiveBanner, ToolbarLive, useLive, type Live } from "./src/LiveCard";
 import { ModelPicker } from "./src/ModelPicker";
 import { pickedKind } from "./src/acp/options";
-import { afterWindowButtons, loadSidebar, setUpMenuBar, sidebarOpen, TOOLBAR, WindowControls } from "./src/chrome";
+import { afterWindowButtons, loadSidebar, mainOpen, setUpMenuBar, sidebarOpen, TOOLBAR, WindowControls } from "./src/chrome";
 import { SettingsWindow } from "./src/Settings";
 import { Sidebar } from "./src/Sidebar";
 import { COLUMN, Transcript } from "./src/Transcript";
@@ -282,12 +282,13 @@ function App() {
   cleanup(startFollowing());
   cleanup(followFront(agentWindows));
   loadSidebar();
-  setUpMenuBar();
+  cleanup(setUpMenuBar());
   // The app's windows, declared at the root itself as NSH wants them (a root that returns anything else also gets an
   // empty implicit window): the main one, Settings, and the bar a watch floats under the agent's window.
   return (
     <>
-      <Window id="main" title="Deskmate" titleBar={{ style: "hidden", height: TOOLBAR }}
+      <Window id="main" title="Deskmate" open={mainOpen()} onOpenChange={(event) => mainOpen.set(event.open)}
+        titleBar={{ style: "hidden", height: TOOLBAR }}
         defaultSize={{ width: 1200, height: 820 }} minSize={{ width: 800, height: 560 }} restoreBounds>
         <UiTheme.Provider value={appearance()}>
           <Shell />

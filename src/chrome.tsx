@@ -3,7 +3,7 @@
 // menu bar has the same commands, with their shortcuts.
 import { effect, signal, Storage, View, type ViewRef } from "nsh";
 import { Popover } from "nsh/base";
-import { isAvailable, Menu as MenuBar, titleBar } from "nsh/desktop";
+import { Application, isAvailable, Menu as MenuBar, titleBar } from "nsh/desktop";
 import { sizeToken, space, TextLabel, token } from "./obf/appearance";
 import { IconButton } from "./obf/controls";
 import { overlayFrameStyle } from "./obf/surfaces";
@@ -32,6 +32,11 @@ export function toggleSidebar() {
 /** The Settings window shows. */
 export const settingsOpen = signal(false);
 export const openSettings = () => settingsOpen.set(true);
+
+/** The main window shows. ⌘W closes it and the app stays in the Dock, its agents at work; the Dock's icon, opening
+ * Deskmate again, Window › Deskmate (⌘0) and New Task bring it back. */
+export const mainOpen = signal(true);
+export const showMain = () => mainOpen.set(true);
 
 /** Where the window's own row starts: after macOS's window buttons when it runs along the window's left edge. */
 export const afterWindowButtons = () => titleBar().left + space(1);
@@ -80,8 +85,10 @@ export function WindowControls() {
 }
 
 /** macOS's menu bar: the app's commands with their shortcuts, and the standard editing and window items. */
-export function setUpMenuBar() {
-  if (!isAvailable) return;
+export function setUpMenuBar(): () => void {
+  if (!isAvailable) return () => {};
+  // macOS keeps the app in the Dock once its last window closes ("platform" quit mode): its icon brings it back.
+  const offReopen = Application.on("reopen", showMain);
   effect(() => {
     MenuBar.setApplicationMenu([
       { label: "Deskmate", submenu: [
@@ -93,7 +100,11 @@ export function setUpMenuBar() {
         { type: "separator" },
         { role: "quit" },
       ] },
-      { label: "File", submenu: [{ label: "New Task", shortcut: "mod+n", onSelect: pickNew }] },
+      { label: "File", submenu: [
+        { label: "New Task", shortcut: "mod+n", onSelect: () => { showMain(); pickNew(); } },
+        { type: "separator" },
+        { role: "close" },
+      ] },
       { label: "Edit", submenu: [
         { role: "undo" }, { role: "redo" },
         { type: "separator" },
@@ -104,7 +115,12 @@ export function setUpMenuBar() {
         { type: "separator" },
         { role: "toggleFullScreen" },
       ] },
-      { label: "Window", submenu: [{ role: "minimize" }, { role: "zoom" }] },
+      { label: "Window", submenu: [
+        { role: "minimize" }, { role: "zoom" },
+        { type: "separator" },
+        { label: "Deskmate", shortcut: "mod+0", checked: mainOpen(), onSelect: showMain },
+      ] },
     ]);
   });
+  return offReopen;
 }
