@@ -71,7 +71,8 @@ export async function watch(key: string, follow: () => AgentWindow | null) {
   try {
     const r = await api.bringToFront(target.pid, target.windowId);
     if (!r.ok) {
-      problem.set({ key, text: `Couldn't bring the window forward: ${r.error ?? "cua-driver said no"}` });
+      // The backend says what went wrong in a sentence: what the person can do about it (a hidden window: its app).
+      problem.set({ key, text: r.error || "Couldn't bring the window to the front." });
       return;
     }
     problem.set(null);

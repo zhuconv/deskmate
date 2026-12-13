@@ -1790,11 +1790,46 @@ def bring_forward(body):
     info, err = window_info(pid, wid)
     if not info:
         return {"ok": False, "error": err, "window": None}
+    reopened = False
+    if not info["on_screen"] and reopen_app(pid):
+        # Hidden (an app that keeps a closed window, as Anarlog does), minimized or on another Space: the app shows
+        # it again as a click on its Dock icon makes it, in a moment.
+        reopened = True
+        for _ in range(10):
+            time.sleep(0.2)
+            again, _ = window_info(pid, wid)
+            if again and again["on_screen"]:
+                info = again
+                break
     _, err = DRIVER.call("bring_to_front", {"pid": pid, "window_id": wid}, timeout=15)
     if err:
-        return {"ok": False, "error": err.strip().split("\n")[0][:200], "window": info}
+        # The driver's reason is for its own callers; the person gets what they can do.
+        print("deskmate: %s bring-forward %d/%d: %s" % (time.strftime("%H:%M:%S"), pid, wid,
+                                                         err.strip().split("\n")[0][:300]), flush=True)
+        app = info["app"] or "The app"
+        if info["on_screen"]:
+            why = "Couldn't bring %s's window to the front." % app
+        elif reopened:
+            why = "%s keeps that window hidden. Show it from %s itself (its Dock icon or its menu), then try again." % (
+                app, app)
+        else:
+            why = "%s's window is hidden. Click %s in the Dock to show it, then try again." % (app, app)
+        return {"ok": False, "error": why, "window": info}
     after, _ = window_info(pid, wid)
     return {"ok": True, "error": None, "window": after or info}
+
+
+def reopen_app(pid):
+    """Asks a running app to show its windows, as a click on its Dock icon does: `open` sends it the reopen event."""
+    try:
+        exe = subprocess.run(["ps", "-o", "comm=", "-p", str(int(pid))], capture_output=True, text=True,
+                             timeout=5).stdout.strip()
+        i = exe.find(".app/Contents/")
+        if i < 0:
+            return False
+        return subprocess.run(["/usr/bin/open", "-a", exe[:i + 4]], capture_output=True, timeout=10).returncode == 0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
 
 
 class FrontWindow:

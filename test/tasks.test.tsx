@@ -122,6 +122,22 @@ withAgent("says so when the agent exits mid-turn", async () => {
   expect(has(app.texts(), "asked to exit")).toBe(true);
 });
 
+withAgent("says what to do when the agent's window can't come forward, in the backend's words", async () => {
+  const app = await setUp();
+  const hidden = "Expenses's window is hidden. Click Expenses in the Dock to show it, then try again.";
+  driver.refusesFront = hidden;
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
+  await app.type("id:composer", "Slowly fill in the expense form");
+  await app.submit("id:composer");
+  await workingIn(app);
+  await app.press("id:live-card >> text:Watch");
+  await app.waitFor(`text:${hidden}`, { timeout: 5000 });
+  expect(has(app.texts(), "Couldn't bring the window forward")).toBe(false);
+  await app.press("label:Stop");
+  await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 15000 });
+});
+
 withAgent("takes the window over mid-turn, then a message hands it back", async () => {
   const app = await setUp();
   await app.press("id:more");

@@ -13,7 +13,9 @@ export const WINDOW = { pid: 4242, window_id: 7, app: "Expenses", title: "", bou
 
 /** The patched driver's word on the agent's window, as the backend reports it: the person used it while the agent
  * worked (`asking`), or holds it (`holder`, after Take over). Tests set `asking`; the app's control calls change both. */
-export const driver = { asking: false, holder: null as string | null, agents: [] as { ns: string; tag: string; pid: number; window_id: number; idle_ms: number }[] };
+export const driver = { asking: false, holder: null as string | null, agents: [] as { ns: string; tag: string; pid: number; window_id: number; idle_ms: number }[],
+  /** Why Watch's raise fails, as the backend says it (null: it works). */
+  refusesFront: null as string | null };
 
 function heldNow() {
   const at = { ns: "cua-driver-local", pid: WINDOW.pid, window_id: WINDOW.window_id };
@@ -25,6 +27,7 @@ export function setUp(storage: Record<string, string> = {}) {
   driver.asking = false;
   driver.holder = null;
   driver.agents = [];
+  driver.refusesFront = null;
   // The window in front, as the backend's long-poll gives it: another app's, until Watch raises the expense form.
   const front = { seq: 1, pid: 1, window_id: 1, bounds: null as unknown };
   return open("../App.tsx", {
@@ -51,6 +54,7 @@ export function setUp(storage: Record<string, string> = {}) {
         return after === front.seq ? { body: { ...front }, delay: 8000 } : { body: { ...front } };
       },
       [`POST ${BASE}api/front`]: () => {
+        if (driver.refusesFront) return { body: { ok: false, error: driver.refusesFront, window: WINDOW } };
         Object.assign(front, { seq: front.seq + 1, pid: WINDOW.pid, window_id: WINDOW.window_id, bounds: WINDOW.bounds });
         return { body: { ok: true, error: null, window: WINDOW } };
       },
