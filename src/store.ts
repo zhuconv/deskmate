@@ -128,16 +128,19 @@ export function pickAgent(id: string) {
 
 export function pickTask(id: string) {
   selection.set({ kind: "task", id });
+  stopChat();
 }
 
 export function pickNew() {
   selection.set({ kind: "new" });
+  stopChat();
 }
 
 /** Starts a task with this agent and shows it. */
 export function newTask(kind: AgentKind, text: string) {
   const task = startTask(kind, text);
   selection.set({ kind: "task", id: task.id });
+  stopChat();
 }
 
 // Reads (looking at a window, listing windows, reading files) fold into one row; actions stay one per row.
@@ -210,8 +213,14 @@ function flatRows(list: readonly api.Item[], now: api.Live | null): Row[] {
 export const rows = computed(() => buildRows(activeItems(), liveState(), open()));
 
 // ---- the conversation: one request held open at a time ----
+// Followed only while a terminal session is on show: a task has its own, and the new task page shows none.
 let chatRun = 0;
 let chatAbort: AbortController | null = null;
+
+function stopChat() {
+  chatRun += 1;
+  chatAbort?.abort();
+}
 
 function restartChat() {
   chatRun += 1;
@@ -229,14 +238,19 @@ async function followChat(run: number) {
   let since = 0;
   let sig = "";
   let agent: string | null = null;
+  // The first ask, and the first after the backend moved to another session, is answered at once; later ones say
+  // what the page shows, and the backend holds them until something changes.
+  let fresh = true;
   let list: api.Item[] = [];
   const at = new Map<string, number>();
   while (run === chatRun) {
     const abort = new AbortController();
     chatAbort = abort;
+    const asked = Date.now();
     try {
-      const chat = await api.fetchChat(pinned(), since, sig, abort.signal);
+      const chat = await api.fetchChat(pinned(), since, sig, fresh ? undefined : agent ?? "", abort.signal);
       if (run !== chatRun) return;
+      const news = chat.agent !== agent || chat.items.length > 0 || chat.next !== since || chat.live_sig !== sig;
       if (chat.agent !== agent) {
         // The backend shows another agent (the person picked one, or the busiest one changed).
         const first = since === 0;
@@ -246,9 +260,11 @@ async function followChat(run: number) {
         if (!first) {
           since = 0;
           sig = "";
+          fresh = true;
           continue;
         }
       }
+      fresh = false;
       for (const item of chat.items) {
         if (item.role === "_update") {
           const index = item.id ? at.get(item.id) : undefined;
@@ -271,6 +287,9 @@ async function followChat(run: number) {
       });
       since = chat.next;
       sig = chat.live_sig;
+      // A backend from before `shown` answers at once with nothing new: ask again in a second, not hundreds of times.
+      const early = 1000 - (Date.now() - asked);
+      if (!news && early > 0) await new Promise((done) => setTimeout(done, early));
     } catch (error) {
       if (run !== chatRun) return;
       problem.set(api.describe(error));

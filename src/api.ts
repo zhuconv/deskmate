@@ -131,10 +131,15 @@ export async function fetchState(agent: string | null, signal?: AbortSignal): Pr
   return (await get("api/state" + (agent ? "?agent=" + encodeURIComponent(agent) : ""), signal)).json() as Promise<State>;
 }
 
-/** Held by the backend until something new happens (up to 8 s), when `since` is past the start. */
-export async function fetchChat(agent: string | null, since: number, live: string, signal?: AbortSignal): Promise<Chat> {
+/** Held by the backend until something new happens (up to 8 s), unless it's the first ask: `shown` is the session
+ * the page shows ("" for none), which every later ask sends, so the backend holds it even with no session to show
+ * and ends it when the session it would show changes. A backend from before `shown` holds an ask only when `since`
+ * is past the start and the session it shows is `agent`. */
+export async function fetchChat(agent: string | null, since: number, live: string, shown: string | null | undefined,
+  signal?: AbortSignal): Promise<Chat> {
   const query = `api/chat?since=${since}&wait=1&live=${encodeURIComponent(live)}` +
-    (agent ? "&agent=" + encodeURIComponent(agent) : "");
+    (agent ? "&agent=" + encodeURIComponent(agent) : "") +
+    (shown === undefined ? "" : "&shown=" + encodeURIComponent(shown ?? ""));
   return (await get(query, signal)).json() as Promise<Chat>;
 }
 

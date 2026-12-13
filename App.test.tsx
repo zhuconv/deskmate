@@ -1,5 +1,5 @@
 // Headless: the app against canned backend answers.
-import { expect, open, test, type StubRequest } from "nsh/test";
+import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
 
 const BASE = "http://127.0.0.1:47811/testtoken/";
 const NOW = 1_800_000_000;
@@ -56,7 +56,7 @@ function chat(request: StubRequest) {
   return since === 0 ? { body: { ...reply, items } } : { body: { ...reply, items: [] }, delay: 8000 };
 }
 
-function setUp() {
+function setUp(chatStub: (request: StubRequest) => StubResponse = chat) {
   return open("./App.tsx", {
     width: 1200,
     height: 800,
@@ -65,7 +65,7 @@ function setUp() {
     network: {
       [`GET ${BASE}api/state*`]: () => ({ body: state() }),
       [`GET ${BASE}api/held`]: () => ({ body: { now: NOW, held: heldList() } }),
-      [`GET ${BASE}api/chat*`]: chat,
+      [`GET ${BASE}api/chat*`]: chatStub,
       [`GET ${BASE}api/window*`]: { body: { window: WINDOW, error: null } },
       [`GET ${BASE}api/front`]: { body: { pid: 1 } },
       [`POST ${BASE}api/front`]: { body: { ok: true, error: null, window: WINDOW } },
@@ -191,8 +191,9 @@ test("taking over from the question holds the window until the person hands it b
   expect(sent[0].ns).toBe("cua-driver-local");
 });
 
-test("with no terminal session to follow, it opens on a new task instead of an empty page", async () => {
-  let first = true;
+test("with no terminal session to follow, it opens on a new task and stops asking for a conversation", async () => {
+  // As the backend did with no session: every ask answered at once, held or not.
+  let asks = 0;
   const app = await open("./App.tsx", {
     width: 1200,
     height: 800,
@@ -202,15 +203,35 @@ test("with no terminal session to follow, it opens on a new task instead of an e
       [`GET ${BASE}api/state*`]: () => ({ body: { ...state(), agents: [], selected: null, view: null, cursor: null, control: null, held: [] } }),
       [`GET ${BASE}api/held`]: () => ({ body: { now: NOW, held: [] } }),
       [`GET ${BASE}api/chat*`]: () => {
-        const reply = { body: { agent: null, next: 0, items: [], live: null, live_sig: "", now: NOW } };
-        if (!first) return { ...reply, delay: 8000 };
-        first = false;
-        return reply;
+        asks += 1;
+        return { body: { agent: null, next: 0, items: [], live: null, live_sig: "", now: NOW } };
       },
     },
   });
-  await app.waitFor("text:Give an agent a task", { timeout: 5000 });
+  await app.waitFor("text:What should an agent do?", { timeout: 5000 });
   await app.waitFor("text:New task", { timeout: 1000 });
+  // The new task page shows no conversation of the backend's: asking on would only spin.
+  const before = asks;
+  await app.wait(2500);
+  expect(asks - before <= 1).toBe(true);
+});
+
+test("follows the busiest session with held asks, and asks a backend that never holds once a second", async () => {
+  // A backend from before `shown` answers an ask with no session pinned at once: the app must not loop on it.
+  const asks: URL[] = [];
+  const app = await setUp((request) => {
+    const url = new URL(request.url);
+    asks.push(url);
+    const since = Number(url.searchParams.get("since"));
+    return { body: { agent: "claude-1", next: items.length, items: since === 0 ? items : [], live: null, live_sig: "", now: NOW } };
+  });
+  await app.waitFor("text:Fill in the train ticket expense form, don't submit yet");
+  const before = asks.length;
+  await app.wait(3000);
+  expect(asks.length - before <= 4).toBe(true);
+  // After the first, each ask names the session on show, so a current backend holds it until something changes.
+  expect(asks.slice(1).every((u) => u.searchParams.get("shown") === "claude-1")).toBe(true);
+  expect(asks[0].searchParams.has("shown")).toBe(false);
 });
 
 test("the sidebar hides and shows from its toggle, which stays in reach", async () => {
