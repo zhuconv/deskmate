@@ -5,14 +5,21 @@ import { closeTasks, findTask, startTask, taskList, type Task } from "./tasks";
 import type { AgentKind } from "./acp/agents";
 import type { AgentWindow } from "./acp/updates";
 import { endWatch, type AgentAt } from "./watch";
+import { outcome, toolStatus } from "./format";
 
 /** What the main column shows: a task the app started, a session the server reads (null: its pick), or a new task. */
 export type Selection = { kind: "server"; id: string | null } | { kind: "task"; id: string } | { kind: "new" };
 
+/** Where a row of a turn's work sits in its box: inside it, or its last row, which closes the box. */
+export type Box = "mid" | "last";
 export type Row =
-  | { key: string; kind: "user" | "assistant" | "note" | "thinking" | "tool"; item: api.Item }
-  | { key: string; kind: "group"; items: api.Item[] }
-  | { key: string; kind: "live"; since: number; label?: string | null };
+  | { key: string; kind: "user" | "assistant" | "note" | "thinking" | "tool"; item: api.Item; box?: Box }
+  | { key: string; kind: "group"; items: api.Item[]; box?: Box }
+  | { key: string; kind: "live"; since: number; label?: string | null; box?: Box }
+  | Activity;
+/** The head of a turn's work: its thoughts and steps fold under it, open while the agent works. */
+export type Activity = { key: string; kind: "activity"; steps: number; ms: number; live: boolean; flagged: number; failed: number;
+  open: boolean };
 
 const agents = signal<api.Agent[]>([]);
 const selection = signal<Selection>({ kind: "server", id: null });
@@ -71,6 +78,8 @@ export const serverNow = () => clock() - skew();
 export const rowNow = () => (selection().kind === "server" ? serverNow() : clock());
 export const isOpen = (key: string) => !!open()[key];
 export const toggleOpen = (key: string) => open.update((o) => ({ ...o, [key]: !o[key] }));
+/** A turn's work opens by itself while the agent works and folds when the turn ends, unless the person chose. */
+export const toggleActivity = (key: string, wasOpen: boolean) => open.update((o) => ({ ...o, [key]: !wasOpen }));
 
 /** The task or session on show, as Watch names it: "task:<id>" or "server:<id>". */
 export const shownKey = (): string | null => {
@@ -138,7 +147,39 @@ const LOOKS = new Set([
   "Read", "Grep", "Glob", "LS", "ToolSearch", "WebSearch", "WebFetch", "view_file", "list_dir", "grep_search", "find_by_name",
 ]);
 
-function buildRows(list: readonly api.Item[], now: api.Live | null): Row[] {
+function buildRows(list: readonly api.Item[], now: api.Live | null, chosen: Record<string, boolean>): Row[] {
+  return foldActivities(flatRows(list, now), chosen);
+}
+
+/** Each turn's thoughts and steps go under one head row; the rows show only while it is open. */
+function foldActivities(flat: Row[], chosen: Record<string, boolean>): Row[] {
+  const out: Row[] = [];
+  let work: Row[] = [];
+  const close = () => {
+    if (!work.length) return;
+    const tools = work.flatMap((r) => (r.kind === "tool" ? [r.item] : r.kind === "group" ? r.items : []));
+    const thoughts = work.flatMap((r) => (r.kind === "thinking" ? [r.item] : []));
+    const live = work.some((r) => r.kind === "live") || thoughts.some((t) => t.open)
+      || tools.some((t) => toolStatus(t.status) === "running");
+    const key = `a${work[0].key}`;
+    const open = chosen[key] ?? live;
+    out.push({ key, kind: "activity", steps: tools.length, ms: [...tools, ...thoughts].reduce((a, t) => a + (t.ms ?? 0), 0), live,
+      flagged: tools.filter((t) => outcome(t.status)).length, failed: tools.filter((t) => toolStatus(t.status) === "error").length, open });
+    if (open) work.forEach((r, i) => out.push({ ...r, box: i === work.length - 1 ? "last" : "mid" } as Row));
+    work = [];
+  };
+  for (const r of flat) {
+    if (r.kind === "thinking" || r.kind === "tool" || r.kind === "group" || r.kind === "live") work.push(r);
+    else {
+      close();
+      out.push(r);
+    }
+  }
+  close();
+  return out;
+}
+
+function flatRows(list: readonly api.Item[], now: api.Live | null): Row[] {
   const rows: Row[] = [];
   let run: { start: number; items: api.Item[] } | null = null;
   const flush = () => {
@@ -166,7 +207,7 @@ function buildRows(list: readonly api.Item[], now: api.Live | null): Row[] {
   return rows;
 }
 
-export const rows = computed(() => buildRows(activeItems(), liveState()));
+export const rows = computed(() => buildRows(activeItems(), liveState(), open()));
 
 // ---- the conversation: one request held open at a time ----
 let chatRun = 0;

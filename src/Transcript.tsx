@@ -1,4 +1,5 @@
-// The conversation: one virtualized list of rows (questions, answers, thoughts, steps).
+// The conversation: one virtualized list of rows (questions, answers, and each turn's work: its thoughts and steps
+// in one box under a head row, open while the agent works and folded once the turn ends).
 import { computed, List, View } from "nsh";
 import { TextView } from "nsh/base";
 import type { Item } from "./api";
@@ -11,10 +12,11 @@ import {
 import { ExploreGroup } from "./obf/flowChat";
 import { Icon, type LibraryIconName } from "./obf/icon";
 import { StatusPill } from "./obf/selection";
+import { Spinner } from "./obf/spinner";
 import { outcome, secs, STATUS_WORDS, toolStatus } from "./format";
-import { isOpen, rowNow, rows, toggleOpen, type Row } from "./store";
+import { isOpen, rowNow, rows, toggleActivity, toggleOpen, type Box, type Row } from "./store";
 
-export const COLUMN = 760;
+export const COLUMN = 680;
 // A recycled row can be asked for its old kind's fields for a moment while it changes kind.
 const EMPTY: Item = { role: "note", text: "" };
 
@@ -143,6 +145,55 @@ function Answer(props: { markdown: string }) {
   );
 }
 
+/** A turn's work, folded to one line: "Working · 7 steps", or "Worked for 9s · 12 steps" once the turn ends. */
+function ActivityHead(props: { row: () => Row }) {
+  const a = () => {
+    const r = props.row();
+    return r.kind === "activity" ? r : null;
+  };
+  const label = () => {
+    const r = a();
+    if (!r) return "";
+    return r.live ? "Working" : r.steps ? `Worked for ${secs(r.ms)}` : `Thought for ${secs(r.ms)}`;
+  };
+  const steps = () => (a()?.steps ? `${a()!.steps} step${a()!.steps === 1 ? "" : "s"}` : "");
+  const flag = () => {
+    const r = a();
+    return !r ? "" : r.failed ? `${r.failed} failed` : r.flagged ? `${r.flagged} unconfirmed` : "";
+  };
+  const radius = () => sizeToken("radius.lg");
+  return (
+    <View role="button" accessibilityLabel={[label(), steps(), flag()].filter(Boolean).join(", ")}
+      accessibilityState={{ expanded: !!a()?.open }}
+      onPress={() => { const r = a(); if (r) toggleActivity(r.key, r.open); }}
+      style={{ flexDirection: "row", alignItems: "center", gap: space(2), minHeight: space(8) + 2, paddingHorizontal: space(3),
+        cursor: "pointer", borderWidth: sizeToken("border.width.default"), borderColor: token("color.border.subtle"),
+        borderTopLeftRadius: radius(), borderTopRightRadius: radius(),
+        borderBottomLeftRadius: a()?.open ? 0 : radius(), borderBottomRightRadius: a()?.open ? 0 : radius() }}
+      hoverStyle={{ backgroundColor: token("color.action.quiet.hover") }}>
+      {a()?.live ? <Spinner size={12} color={token("color.accent.default")} /> : <Chevron expanded={!!a()?.open} />}
+      <TextLabel style={{ ...textRecipe("type.flow.support"), fontWeight: "500", color: token("color.content.primary") }}>{label()}</TextLabel>
+      <If when={steps()}>
+        <TextLabel tone="secondary" style={textRecipe("type.flow.support")}>{`· ${steps()}`}</TextLabel>
+      </If>
+      <If when={flag()}>
+        <TextLabel style={{ ...textRecipe("type.flow.support"),
+          color: token(a()?.failed ? "color.status.danger.content" : "color.status.warning.content") }}>{`· ${flag()}`}</TextLabel>
+      </If>
+    </View>
+  );
+}
+
+/** The sides of an open turn's box, and its bottom on the box's last row. */
+function boxStyle(box: Box | undefined) {
+  if (!box) return undefined;
+  const width = sizeToken("border.width.default");
+  const sides = { borderLeftWidth: width, borderRightWidth: width, borderColor: token("color.border.subtle"), paddingHorizontal: space(2) };
+  if (box === "mid") return sides;
+  const radius = sizeToken("radius.lg");
+  return { ...sides, borderBottomWidth: width, borderBottomLeftRadius: radius, borderBottomRightRadius: radius, paddingBottom: space(2) };
+}
+
 function RowView(props: { row: () => Row }) {
   const kind = computed(() => props.row().kind);
   const item = () => {
@@ -162,10 +213,18 @@ function RowView(props: { row: () => Row }) {
     return (row.kind === "live" && row.label) || "Thinking";
   };
   const key = () => props.row().key;
+  const box = () => {
+    const row = props.row();
+    return "box" in row ? row.box : undefined;
+  };
   return (
     <View style={{ width: "100%", maxWidth: COLUMN, alignSelf: "center", paddingHorizontal: space(6),
-      paddingVertical: kind() === "assistant" || kind() === "user" || kind() === "note" ? space(2) : 0 }}>
-      {kind() === "user" ? (
+      paddingTop: kind() === "activity" ? space(3) : kind() === "assistant" || kind() === "user" || kind() === "note" ? space(2) : 0,
+      paddingBottom: kind() === "assistant" || kind() === "user" || kind() === "note" ? space(2) : 0 }}>
+      <View style={boxStyle(box())}>
+      {kind() === "activity" ? (
+        <ActivityHead row={props.row} />
+      ) : kind() === "user" ? (
         <View style={{ paddingTop: space(4) }}>
           <UserMessageSurface>
             <FlowBody>{item().text}</FlowBody>
@@ -195,6 +254,7 @@ function RowView(props: { row: () => Row }) {
       ) : (
         <TurnNotice tone="muted" title={item().text ?? ""} />
       )}
+      </View>
     </View>
   );
 }

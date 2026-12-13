@@ -1,14 +1,18 @@
-// The sidebar, laid out as OpenBitFun's: the window's controls in its top row with the sidebar's toggle and the ⋯ menu
-// (New task, Settings), then the tasks the app started and the sessions the server reads from terminals.
+// The sidebar, as a Mac app's source list: the window's buttons in its top row with the sidebar's toggle and the ⋯ menu
+// (New task, Settings), then the tasks the app started and the sessions the server reads from terminals. Each row has
+// its kind's icon, and at its end what its agent is doing: a spinner, a dot when it needs the person, else how long ago.
 import { View, type JSX } from "nsh";
 import { TitleBar } from "nsh/base";
 import type { Agent } from "./api";
-import { AgentMark, sessionState, taskState, withStatus, type AgentState } from "./AgentStatus";
+import { sessionState, taskState, withStatus, type AgentState } from "./AgentStatus";
 import { sizeToken, space, TextLabel, token } from "./obf/appearance";
 import { ScrollArea } from "./obf/content";
+import { Icon, type LibraryIconName } from "./obf/icon";
 import { NavigationHeading, NavigationItem, NavigationLabel } from "./obf/navigation";
+import { StatusDot } from "./obf/selection";
+import { Spinner } from "./obf/spinner";
 import { workbenchLayout } from "./obf/workbench";
-import { WindowControls } from "./chrome";
+import { afterWindowButtons, TOOLBAR, WindowControls } from "./chrome";
 import { ago, agentName, sessionTitle } from "./format";
 import { agentList, currentSelection, localNow, pickAgent, pickTask, serverNow, shownAgent } from "./store";
 import { taskList, type Task } from "./tasks";
@@ -16,11 +20,25 @@ import { taskList, type Task } from "./tasks";
 export const SIDEBAR_WIDTH = workbenchLayout.navMediumWidth;
 const inset = () => space(2);
 
+/** The row's end: a spinner while its agent works, a dot while it needs the person, else how long ago. */
+function RowEnd(props: { mark: AgentState; when: string }) {
+  const m = () => props.mark;
+  return (
+    <View style={{ flexShrink: 0, minWidth: 14, alignItems: "flex-end", justifyContent: "center" }}>
+      {m() === "working" || m() === "starting" ? <Spinner size={11} color={token("color.content.secondary")} />
+        : m() === "asking" || m() === "paused" ? <StatusDot size={7} color={token("color.status.warning.content")} />
+        : m() === "held" ? <StatusDot size={7} color={token("color.accent.default")} />
+        : m() === "failed" ? <StatusDot size={7} color={token("color.status.danger.content")} />
+        : <TextLabel size={sizeToken("type.flow.meta.fontSize")} tone="muted" style={{ fontVariant: ["tabular-nums"] }}>{props.when}</TextLabel>}
+    </View>
+  );
+}
+
 function Row(props: {
   label: string;
   state: string;
   mark: AgentState;
-  icon: string;
+  icon: LibraryIconName;
   when: string;
   dim: boolean;
   selected: boolean;
@@ -32,12 +50,8 @@ function Row(props: {
       tooltip={props.state ? `${props.label}\n${props.state}` : props.label}
       selected={props.selected}
       onPress={props.onPress}
-      leading={<AgentMark state={props.mark} idleIcon={props.icon} />}
-      endContent={
-        <If when={props.when}>
-          <TextLabel size={sizeToken("type.flow.meta.fontSize")} tone="muted" style={{ flexShrink: 0, fontVariant: ["tabular-nums"] }}>{props.when}</TextLabel>
-        </If>
-      }
+      leading={<Icon name={props.icon} size="sm" tone="muted" />}
+      endContent={<RowEnd mark={props.mark} when={props.when} />}
     >
       <NavigationLabel selected={props.selected} muted={props.dim}>{props.label}</NavigationLabel>
     </NavigationItem>
@@ -94,14 +108,15 @@ function Section(props: { title: string; children?: JSX.Element }) {
 export function Sidebar() {
   return (
     <View role="navigation" accessibilityLabel="Tasks and sessions"
-      style={{ width: SIDEBAR_WIDTH, flexShrink: 0, minHeight: 0 }}>
+      style={{ width: SIDEBAR_WIDTH, flexShrink: 0, minHeight: 0, backgroundColor: token("color.surface.workbench"),
+        borderRightWidth: sizeToken("border.width.default"), borderRightColor: token("color.border.subtle") }}>
       {/* macOS's window buttons sit in this row, then ours; dragging it moves the window. */}
-      <TitleBar style={{ height: workbenchLayout.topBarHeight, flexShrink: 0, flexDirection: "row", alignItems: "center",
-        paddingHorizontal: inset() }}>
+      <TitleBar style={{ height: TOOLBAR, flexShrink: 0, flexDirection: "row", alignItems: "center",
+        paddingLeft: afterWindowButtons(), paddingRight: inset() }}>
         <WindowControls />
       </TitleBar>
       <ScrollArea style={{ flex: 1, minHeight: 0 }} scrollbarVisibility="hover"
-        contentStyle={{ paddingHorizontal: inset(), paddingTop: space(2), paddingBottom: space(3), gap: space(4) }}>
+        contentStyle={{ paddingHorizontal: inset(), paddingTop: space(1), paddingBottom: space(3), gap: space(3) }}>
         <If when={taskList().length > 0}>
           <Section title="Tasks">
             <Each of={taskList()} key={(t) => t.id}>

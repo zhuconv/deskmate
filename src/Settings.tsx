@@ -23,6 +23,15 @@ function Group(props: { title: string; children?: JSX.Element }) {
   );
 }
 
+function Shortcut(props: { label: string; keys: string }) {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: 2 }}>
+      <TextLabel style={textRecipe("type.body.sm")}>{props.label}</TextLabel>
+      <TextLabel tone="secondary" style={{ ...textRecipe("type.flow.meta"), fontVariant: ["tabular-nums"] }}>{props.keys}</TextLabel>
+    </View>
+  );
+}
+
 function SettingsPage() {
   const problem = () => backendProblem();
   return (
@@ -40,6 +49,11 @@ function SettingsPage() {
           <StatusDot size={space(2)} color={token(problem() ? "color.status.warning.content" : "color.status.success.content")} />
         </View>
       </Group>
+      <Group title="Shortcuts">
+        <Shortcut label="New task" keys="⌘N" />
+        <Shortcut label="Show or hide the sidebar" keys="⌃⌘S" />
+        <Shortcut label="Settings" keys="⌘," />
+      </Group>
       <Group title="About">
         <TextLabel style={textRecipe("type.body.sm")}>{`Deskmate ${manifest.version}`}</TextLabel>
       </Group>
@@ -51,7 +65,7 @@ export function SettingsWindow() {
   return (
     <Window id="settings" title="Settings" open={settingsOpen()}
       onOpenChange={(event) => (event.open ? openSettings() : settingsOpen.set(false))}
-      defaultSize={{ width: 440, height: 300 }} resizable={false} minimizable={false} maximizable={false}>
+      defaultSize={{ width: 440, height: 400 }} resizable={false} minimizable={false} maximizable={false}>
       <UiTheme.Provider value={appearance()}>
         <SettingsPage />
       </UiTheme.Provider>

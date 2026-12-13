@@ -1,16 +1,18 @@
 // The window's own controls beside macOS's buttons: the sidebar's toggle, and a menu with New task and Settings.
 // They sit in the sidebar's top row while it shows and at the start of the canvas's header while it's hidden; the
 // menu bar has the same commands, with their shortcuts.
-import { effect, signal, Storage, View } from "nsh";
-import { Menu, MenuItem, MenuSeparator } from "nsh/base";
-import { isAvailable, Menu as MenuBar } from "nsh/desktop";
+import { effect, signal, Storage, View, type ViewRef } from "nsh";
+import { Popover } from "nsh/base";
+import { isAvailable, Menu as MenuBar, titleBar } from "nsh/desktop";
 import { sizeToken, space, TextLabel, token } from "./obf/appearance";
 import { IconButton } from "./obf/controls";
-import { Icon } from "./obf/icon";
 import { overlayFrameStyle } from "./obf/surfaces";
 import { pickNew } from "./store";
 
 const SIDEBAR_KEY = "sidebar-open";
+
+/** The height of the window's top row: macOS's unified toolbar, with its window buttons centered in it. */
+export const TOOLBAR = 52;
 
 /** The sidebar of tasks and sessions shows; hidden, the conversation takes the window. Kept across launches. */
 export const sidebarOpen = signal(true);
@@ -31,40 +33,48 @@ export function toggleSidebar() {
 export const settingsOpen = signal(false);
 export const openSettings = () => settingsOpen.set(true);
 
-function MoreItem(props: { label: string; keys: string; testID: string; onSelect: () => void }) {
-  const lit = { backgroundColor: token("color.action.quiet.hover") };
+/** Where the window's own row starts: after macOS's window buttons when it runs along the window's left edge. */
+export const afterWindowButtons = () => titleBar().left + space(1);
+
+/** The ⋯ menu shows: one for the window, whichever row its button is in. */
+const moreOpen = signal(false);
+let moreClosedAt = 0;
+
+function MoreItem(props: { label: string; keys: string; testID: string; onPress: () => void }) {
   return (
-    <MenuItem testID={props.testID} onSelect={props.onSelect} hoverStyle={lit} focusStyle={lit}
-      style={{ flexDirection: "row", alignItems: "center", gap: space(6), minHeight: 30, paddingHorizontal: 10, borderRadius: 8 }}>
+    <View role="menuitem" testID={props.testID} accessibilityLabel={props.label}
+      onPress={() => { moreOpen.set(false); props.onPress(); }}
+      style={{ flexDirection: "row", alignItems: "center", gap: space(6), minHeight: 30, paddingHorizontal: 10, borderRadius: 8,
+        cursor: "pointer" }}
+      hoverStyle={{ backgroundColor: token("color.action.quiet.hover") }}>
       <TextLabel size={13.5} lineHeight={20} style={{ flex: 1 }}>{props.label}</TextLabel>
       <TextLabel size={12.5} lineHeight={20} tone="muted">{props.keys}</TextLabel>
-    </MenuItem>
+    </View>
   );
 }
 
-/** The sidebar's toggle and the ⋯ menu, drawn as OpenBitFun's quiet icon buttons. */
+/** The sidebar's toggle and the ⋯ menu, as OpenBitFun's quiet icon buttons. The menu is drawn in the window, as the
+ * model picker is, and opens from a real button: the window's top row lets its controls take presses. */
 export function WindowControls() {
-  const box = () => sizeToken("control.height.sm");
-  // The menu opens from a plain button view: its trigger takes the press itself.
-  const more = (
-    <View role="button" testID="more" accessibilityLabel="More" tooltip="New task and settings"
-      style={{ width: box(), height: box(), flexShrink: 0, alignItems: "center", justifyContent: "center",
-        borderRadius: sizeToken("radius.md"), borderCurve: "continuous", cursor: "pointer" }}
-      hoverStyle={{ backgroundColor: token("color.action.neutral.surfaceHover") }}>
-      <Icon name="more" size={14.5} tint={token("color.content.secondary")} />
-    </View>
-  );
+  const anchor = signal<ViewRef | null>(null);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space(1), flexShrink: 0 }}>
       <IconButton name="sidebar-left" testID="toggle-sidebar" label={sidebarOpen() ? "Hide sidebar" : "Show sidebar"}
         tooltip={sidebarOpen() ? "Hide sidebar  ⌃⌘S" : "Show sidebar  ⌃⌘S"} onPress={toggleSidebar} />
-      <Menu placement="bottom" align="start" offset={4} trigger={more}
-        popupStyle={[overlayFrameStyle("menu"), { minWidth: 200, padding: 6, gap: 2 }]}>
-        <MoreItem label="New task" keys="⌘N" testID="menu-new-task" onSelect={pickNew} />
-        <MenuSeparator style={{ height: sizeToken("border.width.default"), marginVertical: 4, marginHorizontal: 4,
-          backgroundColor: token("color.border.subtle") }} />
-        <MoreItem label="Settings…" keys="⌘," testID="menu-settings" onSelect={openSettings} />
-      </Menu>
+      <IconButton name="more" testID="more" label="More" tooltip="New task and settings" expanded={moreOpen()}
+        buttonRef={(node) => anchor.set(node)}
+        // A press on the button while the menu shows closes it first (a press outside); don't open it again.
+        onPress={() => { if (Date.now() - moreClosedAt > 250) moreOpen.set(!moreOpen()); }} />
+      <Popover open={moreOpen()} anchor={anchor()} placement="bottom" align="start" offset={4} margin={8}
+        onOpenChange={(event) => { if (!event.open) moreClosedAt = Date.now(); moreOpen.set(event.open); }}
+        popupStyle={[overlayFrameStyle("menu"), { minWidth: 210, padding: 6 }]}>
+        <View role="menu" accessibilityLabel="More" style={{ gap: 2 }}>
+          <MoreItem label="New task" keys="⌘N" testID="menu-new-task" onPress={pickNew} />
+          <View accessibilityElementsHidden style={{ height: sizeToken("border.width.default"), marginVertical: 4, marginHorizontal: 4,
+            backgroundColor: token("color.border.subtle") }} />
+          <MoreItem label="Settings…" keys="⌘," testID="menu-settings" onPress={openSettings} />
+        </View>
+      </Popover>
     </View>
   );
 }

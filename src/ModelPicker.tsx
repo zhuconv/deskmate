@@ -263,11 +263,9 @@ export function ModelPicker(props: {
       style={{ flexDirection: "row", alignItems: "center", gap: space(1), minWidth: 0,
         maxWidth: sizeToken("control.flowChat.capsuleInlineSize"), cursor: "pointer",
         minHeight: sizeToken("control.chatComposer.controlHeight"), paddingHorizontal: space(2),
-        borderRadius: sizeToken("radius.sm"), borderWidth: sizeToken("border.width.default"),
-        borderColor: token(open() ? "color.border.strong" : "color.border.default"),
-        backgroundColor: token(open() ? "color.action.quiet.hover" : "color.surface.subtle") }}
+        borderRadius: sizeToken("radius.sm"), backgroundColor: open() ? token("color.action.quiet.hover") : "transparent" }}
       focusVisibleStyle={focusPaint()}
-      hoverStyle={{ backgroundColor: token("color.action.quiet.hover"), borderColor: token("color.border.strong") }}>
+      hoverStyle={{ backgroundColor: token("color.action.quiet.hover") }}>
       <TextLabel style={{ ...textRecipe("type.label.sm"), flexShrink: 1, minWidth: 0, numberOfLines: 1, textOverflow: "ellipsis" }}>
         {current().model}
       </TextLabel>
