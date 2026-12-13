@@ -57,7 +57,8 @@ live("chat, a long scroll, then Watch, Take over and Resume agent", async () => 
   await app.window("watch-bar").screenshot(`${SHOTS}/5-watch-bar-dark.png`);
   await app.press("text:Back");
   await app.waitUntil(() => !app.texts().includes("Watching Fill in expense report"), { timeout: 5000 });
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.wait(600);
   await app.screenshot(`${SHOTS}/6-new-task-dark.png`);
   await app.setColorScheme("light");

@@ -3,20 +3,37 @@
 import { expect, open } from "nsh/test";
 import { agentDones, BASE, controls, driver, givenBack, handedBack, has, NOW, setUp, WINDOW, withAgent } from "./fakeBackend";
 
+/** The agent works in the expense form: the toolbar names its window and says it works. */
+async function workingIn(app: { waitFor(selector: string, options?: { timeout?: number }): Promise<void> }, timeout = 15000) {
+  await app.waitFor("text:Test agent · in Expenses", { timeout });
+  await app.waitFor("label:Working", { timeout });
+}
+
+/** Opens the last turn's work, folded to one line ("Worked for 3s") once the turn ends. */
+async function openWork(app: { texts(): string[]; press(selector: string): Promise<void> }) {
+  const head = app.texts().filter((t) => /^(Worked|Thought) for /.test(t)).pop();
+  expect(head !== undefined).toBe(true);
+  await app.press(`text:${head}`);
+}
+
 withAgent("sends a task, shows its thinking and steps, asks before a click, then the answer", async () => {
   const app = await setUp();
   await app.press("id:more");
   await app.press("id:menu-new-task");
   await app.type("id:composer", "Fill in the date on the expense form");
   await app.submit("id:composer");
-  await app.waitFor("text:Needs your approval: Click text field “Date”", { timeout: 15000 });
+  await app.waitFor("text:Test agent asks to click text field “Date”", { timeout: 15000 });
   const asking = app.texts();
   expect(has(asking, "Fill in the date on the expense form")).toBe(true);
   expect(has(asking, "Look at window")).toBe(true);
-  expect(has(asking, "Needs approval")).toBe(true);
-  await app.waitFor("id:live-card >> text:Test agent needs approval in Expenses");
+  expect(has(asking, "Test agent · in Expenses")).toBe(true);
+  await app.waitFor("label:Needs approval");
+  // The turn goes on while it waits for the person: its work stays open, not "Worked for".
+  expect(has(asking, "Worked for")).toBe(false);
   await app.press("text:Allow");
   await app.waitUntil(() => has(app.texts(), "not submitted yet"), { timeout: 15000 });
+  // The turn ended: its work folds to one line, which opens it.
+  await openWork(app);
   const done = app.texts();
   expect(has(done, "Click text field “Date”")).toBe(true);
   expect(has(done, "Unconfirmed")).toBe(true);
@@ -25,7 +42,7 @@ withAgent("sends a task, shows its thinking and steps, asks before a click, then
   await app.waitFor("text:2026-12-08");
   const field = app.layout("text:Field")!;
   const value = app.layout("text:2026-12-08")!;
-  expect(value.x + value.width - field.x < app.layout("id:live-card")!.width / 2).toBe(true);
+  expect(value.x + value.width - field.x < app.layout("id:transcript")!.width / 2).toBe(true);
   // The agent is done for now: the window it looked at goes back to the driver, which shrinks it to its old frame.
   await app.waitUntil(() => givenBack(app).length === 1, { timeout: 5000 });
   expect(givenBack(app)[0].pid).toBe(4242);
@@ -33,7 +50,7 @@ withAgent("sends a task, shows its thinking and steps, asks before a click, then
   // The next turn borrows it again and gives it back again; mid-turn it stays with the agent.
   await app.type("id:composer", "Fill in the amount too");
   await app.submit("id:composer");
-  await app.waitFor("text:Needs your approval: Click text field “Date”", { timeout: 15000 });
+  await app.waitFor("text:Test agent asks to click text field “Date”", { timeout: 15000 });
   expect(givenBack(app).length).toBe(1);
   await app.press("text:Allow");
   await app.waitUntil(() => givenBack(app).length === 2, { timeout: 15000 });
@@ -73,13 +90,13 @@ withAgent("takes the window over mid-turn, then a message hands it back", async 
   await app.press("id:menu-new-task");
   await app.type("id:composer", "Slowly fill in the expense form");
   await app.submit("id:composer");
-  await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });
+  await workingIn(app);
   await app.press("id:live-card >> text:Watch");
   await app.waitFor("text:Watching Slowly fill in the expense form", { timeout: 5000 });
   await app.press("id:live-card >> text:Take over");
   await app.waitFor("id:live-card >> text:Resume agent", { timeout: 5000 });
   expect(has(app.texts(), "You took over. Test agent waits until you press Resume agent.")).toBe(true);
-  expect(has(app.texts(), "Test agent · You have control")).toBe(true);
+  expect(app.shows("label:You have control")).toBe(true);
   // The turn stops where it was, without a second "Stopped".
   await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 15000 });
   expect(has(app.texts(), "Stopped")).toBe(false);
@@ -90,7 +107,7 @@ withAgent("takes the window over mid-turn, then a message hands it back", async 
   await app.waitFor("text:You handed the window back to Test agent.", { timeout: 5000 });
   expect(has(app.texts(), "I filled in the date myself")).toBe(true);
   // It works again: the fake agent asks before its click.
-  await app.waitFor("text:Needs your approval: Click text field “Date”", { timeout: 15000 });
+  await app.waitFor("text:Test agent asks to click text field “Date”", { timeout: 15000 });
   expect(givenBack(app).length).toBe(0);
   // Handing it back asked the driver to enlarge it again if the person moved or resized it.
   expect(handedBack(app).length).toBe(1);
@@ -106,7 +123,7 @@ withAgent("takes the window over mid-turn, then a message hands it back", async 
   await app.waitUntil(() => givenBack(app).length === 1, { timeout: 5000 });
   // Stopped: the card and the bar say so, and the card only offers the window.
   await app.waitFor("id:live-card >> text:Show window", { timeout: 5000 });
-  expect(app.texts()).toContain("Last window · Expenses");
+  expect(app.shows("label:Done")).toBe(true);
   expect(has(app.texts(), "Test agent isn't working now. This is the window it last used.")).toBe(true);
   await app.press("text:Back");
   await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("api/watch") && JSON.parse(r.body ?? "{}").seconds === 0));
@@ -135,7 +152,7 @@ withAgent("lists the task once: not again under Terminal sessions, where the bac
   await app.press("id:menu-new-task");
   await app.type("id:composer", "Fill in the date on the expense form");
   await app.submit("id:composer");
-  await app.waitFor("text:Needs your approval: Click text field “Date”", { timeout: 15000 });
+  await app.waitFor("text:Test agent asks to click text field “Date”", { timeout: 15000 });
   const texts = app.texts();
   expect(has(texts, "Tidy up Downloads")).toBe(true);
   expect(has(texts, "the task again")).toBe(false);
@@ -166,7 +183,7 @@ withAgent("shows the watch bar whenever the agent's window is in front, however 
   await app.press("id:menu-new-task");
   await app.type("id:composer", "Slowly fill in the expense form");
   await app.submit("id:composer");
-  await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });
+  await workingIn(app);
   expect(has(app.texts(), "Watching Slowly fill in the expense form")).toBe(false);
   const leases = (seconds: number) =>
     app.requests().filter((r) => r.url.endsWith("api/watch") && JSON.parse(r.body ?? "{}").seconds === seconds).length;
@@ -187,13 +204,13 @@ withAgent("asks the person who used the agent's window, and lets the agent go on
   await app.press("id:menu-new-task");
   await app.type("id:composer", "Slowly fill in the expense form");
   await app.submit("id:composer");
-  await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });
+  await workingIn(app);
   // The person pressed in the agent's window: the driver pauses the agent and the app asks.
   driver.asking = true;
   await app.waitFor("id:ask-continue", { timeout: 5000 });
   expect(has(app.texts(), "Test agent paused: you used Expenses. It goes on in ")).toBe(true);
   await app.press("id:ask-continue");
-  await app.waitFor("text:Test agent is working in Expenses", { timeout: 5000 });
+  await workingIn(app, 5000);
   expect(controls(app)).toEqual([{ ns: "cua-driver-local", pid: 4242, window_id: 7, action: "continue" }]);
   // Again, and this time they take over: the turn stops and the driver holds the window for them.
   driver.asking = true;
@@ -220,7 +237,7 @@ withAgent("learns the window of an agent that works through scripts from the dri
     { ns: "cua-driver-local", tag: "deskmate-another-task", pid: 99, window_id: 9, idle_ms: 10 }];
   await app.type("id:composer", "Run a script on the expense form, slowly");
   await app.submit("id:composer");
-  await app.waitFor("text:Test agent is working in Expenses", { timeout: 15000 });
+  await workingIn(app);
   // The person presses in it: the app asks, as for any agent's window.
   driver.asking = true;
   await app.waitFor("id:ask-continue", { timeout: 5000 });

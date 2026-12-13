@@ -45,8 +45,14 @@ for (const [key, label] of [["anarlog", "Claude"], ["anarlog-codex", "Codex"]] a
           : { body: { now: 0, agents: [], selected: null, view: null, cursor: null, control: null } },
       },
     });
-    await app.press("text:New task");
-    if (label !== "Claude") await app.press(`text:${label}`);
+    await app.press("id:more");
+    await app.press("id:menu-new-task");
+    if (label !== "Claude") {
+      // A new task's agent is picked by its family in the model picker: GPT is Codex's.
+      await app.press("id:model-pick");
+      await app.press("text:GPT");
+      await app.submit("id:model-search");
+    }
     await app.type("id:composer", TASK);
     await app.submit("id:composer");
     await app.waitFor("label:Stop", { timeout: 15000 });
@@ -67,7 +73,7 @@ for (const [key, label] of [["anarlog", "Claude"], ["anarlog-codex", "Codex"]] a
       fresh.forEach((t) => seen.add(t));
       const secs = Math.round((Date.now() - t0) / 1000);
       if (fresh.length) console.log(`${secs}s: ${fresh.join(" | ").slice(0, 600)}`);
-      const question = texts.find((t) => t.startsWith("Needs your approval")) ?? "";
+      const question = texts.find((t) => t.includes(" asks to ")) ?? "";
       if (question && question !== asked) console.log(`${secs}s: ${question} (answer it in the window: the test never does)`);
       asked = question;
       if (secs >= (shot + 1) * 60) await app.screenshot(`${SHOTS}/anarlog-${label}-${String(++shot).padStart(2, "0")}.png`);

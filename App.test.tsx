@@ -75,17 +75,23 @@ function setUp(chatStub: (request: StubRequest) => StubResponse = chat) {
   });
 }
 
-test("shows the agents and the conversation, with reads folded and updates applied", async () => {
+test("shows the agents and the conversation, a finished turn's work folded to one line, updates applied", async () => {
   const app = await setUp();
   await app.waitFor("text:Fill in the train ticket expense form, don't submit yet");
   const texts = app.texts();
   expect(texts).toContain("Fill in expense report");
   expect(texts).toContain("Tidy up Downloads");
-  expect(texts).toContain("Looked at 2 things");
-  expect(texts).toContain("Click “Date”");
-  expect(texts).toContain("Unconfirmed");
-  expect(texts).toContain("Thought for 4s");
+  // The turn ended: its thought and steps fold under one line that counts them and flags the unconfirmed one.
+  expect(texts).toContain("Worked for 6s");
+  expect(texts).toContain("· 3 steps");
+  expect(texts).toContain("· 1 unconfirmed");
+  expect(texts).not.toContain("Looked at 2 things");
   expect(texts.some((t) => t.includes("not submitted yet"))).toBe(true);
+  await app.press("text:Worked for 6s");
+  await app.waitFor("text:Looked at 2 things");
+  expect(app.texts()).toContain("Click “Date”");
+  expect(app.texts()).toContain("Unconfirmed");
+  expect(app.texts()).toContain("Thought for 4s");
   await app.press("text:Thought for 4s");
   await app.waitFor("text:Fill date, category and amount in that order.");
   await app.press("text:Looked at 2 things");
@@ -96,6 +102,8 @@ test("shows the agents and the conversation, with reads folded and updates appli
 
 test("step timings stay beside actions and thoughts have a quieter summary in both themes", async () => {
   const app = await setUp();
+  await app.waitFor("text:Worked for 6s");
+  await app.press("text:Worked for 6s");
   await app.waitFor("text:Click “Date”");
   for (const theme of ["light", "dark"] as const) {
     await app.setColorScheme(theme);
@@ -112,31 +120,38 @@ test("step timings stay beside actions and thoughts have a quieter summary in bo
 
 test("terminal sessions show a compact footer and preserve a new task draft", async () => {
   const app = await setUp();
-  await app.waitFor("text:Terminal session · View only");
+  await app.waitFor("text:Started in a terminal · view only");
   expect(app.shows("id:composer")).toBe(false);
   expect(app.shows("label:Send")).toBe(false);
   await app.press("id:more");
   await app.press("id:menu-new-task");
-  const heading = app.layout("text:Give an agent a task")!;
+  // The welcome, the composer and the suggestions under it stand together mid-canvas.
+  const heading = app.layout("text:What should an agent do?")!;
   const send = app.layout("label:Send")!;
+  const chip = app.layout("text:Check whether Bluetooth is on")!;
   const canvas = app.layout("id:canvas")!;
-  const groupCenter = (heading.y + send.y + send.height) / 2;
-  expect(Math.abs(groupCenter - (canvas.y + canvas.height / 2)) < heading.height).toBe(true);
-  await app.type("id:composer", "Check the report");
+  expect(heading.y < send.y && send.y < chip.y).toBe(true);
+  const groupCenter = (heading.y + Math.max(send.y + send.height, chip.y + chip.height)) / 2;
+  expect(Math.abs(groupCenter - (canvas.y + canvas.height / 2)) < heading.height * 2).toBe(true);
+  // A suggestion fills the composer, which the person then edits.
+  await app.press("text:Check whether Bluetooth is on");
+  expect(app.value("id:composer")).toBe("Check whether Bluetooth is on");
+  await app.type("id:composer", " and Wi-Fi");
   await app.press("text:Fill in expense report");
-  await app.waitFor("text:Terminal session · View only");
+  await app.waitFor("text:Started in a terminal · view only");
   expect(app.shows("id:model-pick")).toBe(false);
   await app.press("id:more");
   await app.press("id:menu-new-task");
   await app.waitFor("id:composer");
-  expect(app.value("id:composer")).toBe("Check the report");
+  expect(app.value("id:composer")).toBe("Check whether Bluetooth is on and Wi-Fi");
   expect(app.enabled("label:Send")).toBe(true);
 });
 
 test("watches the agent's window, takes it over and hands it back", async () => {
   held = null;
   const app = await setUp();
-  await app.waitFor("text:Claude is working in Expenses · “Expense report”");
+  await app.waitFor("id:live-card >> text:Watch");
+  expect(app.texts()).toContain("Working");
   await app.press("id:live-card >> text:Watch");
   await app.waitFor("text:Watching Fill in expense report");
   const front = app.requests().find((r) => r.method === "POST" && r.url.endsWith("api/front"));
@@ -145,7 +160,8 @@ test("watches the agent's window, takes it over and hands it back", async () => 
   expect(app.texts().filter((t) => t === "Take over").length).toBe(2);
   await app.press("id:live-card >> text:Take over");
   await app.waitFor("id:live-card >> text:Resume agent", { timeout: 5000 });
-  expect(app.texts()).toContain("You have control of Expenses · “Expense report”");
+  expect(app.texts()).toContain("You have control");
+  expect(app.texts()).toContain("You have control of Expenses · “Expense report”. Claude waits until you press Resume agent.");
   expect(app.texts()).toContain("You have control. Claude waits.");
   await app.press("id:live-card >> text:Resume agent");
   await app.waitFor("id:live-card >> text:Take over", { timeout: 5000 });
@@ -164,14 +180,14 @@ test("asks the person who used the agent's window whether they take over, and le
   askingUntil = Date.now() + 9000;
   const app = await setUp();
   await app.waitFor("id:ask-continue", { timeout: 5000 });
-  expect(app.texts()).toContain("Claude · Paused");
+  expect(app.texts()).toContain("Paused");
   expect(app.texts().some((t) => t.startsWith("Claude paused: you used Expenses · “Expense report”. It goes on in "))).toBe(true);
   // The bar over the window asks the same.
   await app.press("id:live-card >> text:Watch");
   await app.waitFor("text:Claude paused: you used its window");
   expect(app.texts().some((t) => /^It goes on in \d+ s unless you take over$/.test(t))).toBe(true);
   await app.press("id:ask-continue");
-  await app.waitFor("text:Claude is working in Expenses · “Expense report”", { timeout: 5000 });
+  await app.waitFor("text:Working", { timeout: 5000 });
   const sent = app.requests().filter((r) => r.url.endsWith("api/control")).map((r) => JSON.parse(r.body ?? "{}"));
   expect(sent).toEqual([{ ns: "cua-driver-local", pid: 1, window_id: 2, action: "continue" }]);
   await app.waitUntil(() => !app.texts().includes("Claude paused: you used its window"));

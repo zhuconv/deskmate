@@ -8,6 +8,34 @@ const env = (globalThis as { process?: { env?: Record<string, string | undefined
 const wanted = (env.DESKMATE_E2E ?? "").split(",");
 const BASE = "http://127.0.0.1:47811/testtoken/";
 const QUESTION = "Don't use any tools. Answer in one sentence: what is 1 plus 1?";
+/** The version CuaDriverLocal.app reports (`cua-driver-local --version`): the upstream release the fork last merged. */
+const DRIVER_VERSION = env.DESKMATE_DRIVER_VERSION ?? "0.75.4";
+
+/** A new task's agent is picked in the model picker, by its family: GPT is Codex's, Gemini agy's. Enter takes the
+ * family's first model, or the agent itself while its models are still being read. */
+async function pickAgent(app: Awaited<ReturnType<typeof setUp>>, label: string) {
+  if (label === "Claude") return;
+  await app.press("id:model-pick");
+  await app.press(`text:${label === "Codex" ? "GPT" : "Gemini"}`);
+  await app.submit("id:model-search");
+}
+
+/** Opens what a finished turn folds: its work ("Worked for 9s"), then the reads in it ("Looked at 2 things"). */
+async function openFolds(app: Awaited<ReturnType<typeof setUp>>) {
+  const head = app.texts().filter((t) => /^(Worked|Thought) for /.test(t)).pop(); // `text:` matches whole texts
+  if (head) {
+    await app.press(`text:${head}`);
+    await app.wait(300);
+  }
+  const fold = app.texts().find((t) => /^Looked at \d+ things$/.test(t));
+  if (fold) {
+    await app.press(`text:${fold}`);
+    await app.wait(300);
+  }
+}
+
+/** What an agent asked the person, as the approval sheet says it ("Claude asks to click …"). */
+const asked = (texts: string[]) => texts.filter((t) => t.includes(" asks to ")).join(" | ");
 
 function setUp() {
   return open("../App.tsx", {
@@ -27,7 +55,7 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
     const app = await setUp();
     await app.press("id:more");
     await app.press("id:menu-new-task");
-    if (kind !== "claude") await app.press(`text:${label}`);
+    await pickAgent(app, label);
     const t0 = Date.now();
     await app.type("id:composer", QUESTION);
     await app.submit("id:composer");
@@ -56,16 +84,12 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
   await app.waitFor("label:Stop", { timeout: 10000 });
   await app.waitUntil(() => app.shows("text:Deny") || !app.shows("label:Stop"), { timeout: 180000 });
   if (app.shows("text:Deny")) {
-    console.log(`Claude asked: ${app.texts().filter((t) => t.startsWith("Needs your approval")).join(" | ")}; refusing`);
+    console.log(`Claude asked: ${asked(app.texts())}; refusing`);
     await app.press("text:Deny");
     await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 120000 });
   }
-  // Reads fold into one row ("Looked at 2 things" with Claude's ToolSearch): open it.
-  const fold = app.texts().find((t) => /^Looked at \d+ things$/.test(t)); // `text:` matches whole texts
-  if (fold && !app.shows("text:Read screen size")) {
-    await app.press(`text:${fold}`);
-    await app.waitFor("text:Read screen size", { timeout: 3000 });
-  }
+  // The turn's work folds to one line, and reads to one row inside it ("Looked at 2 things" with Claude's ToolSearch).
+  await openFolds(app);
   const texts = app.texts();
   console.log(`Claude tool screen: ${texts.join(" | ")}`);
   expect(texts.some((t) => t.includes("Read screen size"))).toBe(true);
@@ -76,38 +100,34 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
 async function runTask(app: Awaited<ReturnType<typeof setUp>>, label: string, text: string): Promise<string[]> {
   await app.press("id:more");
   await app.press("id:menu-new-task");
-  if (label !== "Claude") await app.press(`text:${label}`);
+  await pickAgent(app, label);
   await app.type("id:composer", text);
   await app.submit("id:composer");
   await app.waitFor("label:Stop", { timeout: 10000 });
   for (;;) {
     await app.waitUntil(() => app.shows("text:Deny") || !app.shows("label:Stop"), { timeout: 180000 });
     if (!app.shows("text:Deny")) break;
-    console.log(`${label} asked: ${app.texts().filter((t) => t.startsWith("Needs your approval")).join(" | ")}; refusing`);
+    console.log(`${label} asked: ${asked(app.texts())}; refusing`);
     await app.press("text:Deny");
   }
-  const fold = app.texts().find((t) => /^Looked at \d+ things$/.test(t));
-  if (fold) {
-    await app.press(`text:${fold}`);
-    await app.wait(300);
-  }
+  await openFolds(app);
   return app.texts();
 }
 
-// The cua-driver on Claude's PATH is the app's: the skill's shell route reaches the patched driver too.
-(wanted.includes("claude-shim") ? test : test.skip)("Claude's shell finds the app's cua-driver", async () => {
+// The cua-driver Claude's shell finds is the patched one: the app puts its own first on the agent's PATH, but a shell
+// profile that puts ~/.local/bin first wins over it (on this Mac that cua-driver links to CuaDriverLocal.app too).
+(wanted.includes("claude-shim") ? test : test.skip)("Claude's shell finds the patched cua-driver", async () => {
   const app = await setUp();
-  const texts = await runTask(app, "Claude", "Run this command with Bash: command -v cua-driver && cua-driver --version . Paste its output exactly and do nothing else.");
+  const texts = await runTask(app, "Claude", 'Run this command with Bash: readlink -f "$(command -v cua-driver)" && cua-driver --version . Paste its output exactly and do nothing else.');
   console.log(`Claude shim screen: ${texts.join(" | ")}`);
-  expect(texts.some((t) => t.includes("io.github.zhuconv.deskmate/bin/cua-driver"))).toBe(true);
-  expect(texts.some((t) => t.includes("0.73.7"))).toBe(true);
+  expect(texts.some((t) => t.includes("io.github.zhuconv.deskmate/bin/cua-driver") || t.includes("CuaDriverLocal.app/Contents/MacOS/cua-driver-local"))).toBe(true);
+  expect(texts.some((t) => t.includes(DRIVER_VERSION))).toBe(true);
 });
 
-// Codex gets the patched driver in place of its config.toml entry: health_report's first line names the version
-// (the patched build is 0.73.7, the installed CuaDriver.app 0.73.3).
+// Codex gets the patched driver in place of its config.toml entry: health_report's first line names the version.
 (wanted.includes("codex-driver") ? test : test.skip)("Codex calls the patched cua-driver through ACP", async () => {
   const app = await setUp();
   const texts = await runTask(app, "Codex", "Call the cua-driver health_report tool once, then tell me the first line of its result exactly. Don't call any other tool or run commands.");
   console.log(`Codex driver screen: ${texts.join(" | ")}`);
-  expect(texts.some((t) => t.includes("0.73.7"))).toBe(true);
+  expect(texts.some((t) => t.includes(DRIVER_VERSION))).toBe(true);
 });

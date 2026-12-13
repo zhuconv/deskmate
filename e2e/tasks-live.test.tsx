@@ -12,7 +12,8 @@ const has = (texts: string[], part: string) => texts.some((t) => t.includes(part
 live("a task from start to answer, a stress run, a queue, dark", async () => {
   const app = await open("../App.tsx", { network: "live", width: 1320, height: 860 });
   await app.waitFor("text:Fill in expense report", { timeout: 15000 });
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.wait(600);
   await app.screenshot(`${SHOTS}/tasks-1-new.png`);
 
@@ -29,7 +30,8 @@ live("a task from start to answer, a stress run, a queue, dark", async () => {
 
   console.log("phase: stress");
   const t0 = Date.now();
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Stress: stream lots of text and steps at once");
   await app.submit("id:composer");
   await app.waitFor("label:Stop", { timeout: 15000 });
@@ -44,7 +46,8 @@ live("a task from start to answer, a stress run, a queue, dark", async () => {
   for (let i = 0; i < 10; i++) await app.scroll("id:transcript", 700);
 
   console.log("phase: queue");
-  await app.press("text:New task");
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
   await app.type("id:composer", "Slowly finish the expense form");
   await app.submit("id:composer");
   await app.waitFor("label:Stop", { timeout: 15000 });

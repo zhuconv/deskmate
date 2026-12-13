@@ -151,18 +151,19 @@ const LOOKS = new Set([
 ]);
 
 function buildRows(list: readonly api.Item[], now: api.Live | null, chosen: Record<string, boolean>): Row[] {
-  return foldActivities(flatRows(list, now), chosen);
+  return foldActivities(flatRows(list, now), chosen, now !== null);
 }
 
-/** Each turn's thoughts and steps go under one head row; the rows show only while it is open. */
-function foldActivities(flat: Row[], chosen: Record<string, boolean>): Row[] {
+/** Each turn's thoughts and steps go under one head row; the rows show only while it is open. `busy`: the agent is in
+ * a turn (working, or waiting for the person's approval), so the work at the end is still going on. */
+function foldActivities(flat: Row[], chosen: Record<string, boolean>, busy: boolean): Row[] {
   const out: Row[] = [];
   let work: Row[] = [];
-  const close = () => {
+  const close = (last = false) => {
     if (!work.length) return;
     const tools = work.flatMap((r) => (r.kind === "tool" ? [r.item] : r.kind === "group" ? r.items : []));
     const thoughts = work.flatMap((r) => (r.kind === "thinking" ? [r.item] : []));
-    const live = work.some((r) => r.kind === "live") || thoughts.some((t) => t.open)
+    const live = (last && busy) || work.some((r) => r.kind === "live") || thoughts.some((t) => t.open)
       || tools.some((t) => toolStatus(t.status) === "running");
     const key = `a${work[0].key}`;
     const open = chosen[key] ?? live;
@@ -178,7 +179,7 @@ function foldActivities(flat: Row[], chosen: Record<string, boolean>): Row[] {
       out.push(r);
     }
   }
-  close();
+  close(true);
   return out;
 }
 
