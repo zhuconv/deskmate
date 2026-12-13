@@ -762,7 +762,8 @@ _titles = {}
 
 
 def transcript_title(path):
-    """The name Claude Code gave a session (its custom-title entry), read from its transcript."""
+    """A Claude Code session's name, read from its transcript: the one the person gave it (/rename: its custom-title
+    and agent-name entries) over the one Claude Code made up for it (its ai-title entries). The latest of each wins."""
     try:
         size = os.path.getsize(path)
     except OSError:
@@ -770,18 +771,22 @@ def transcript_title(path):
     hit = _titles.get(path)
     if hit and hit[0] == size:
         return hit[1]
-    title = None
+    title = made_up = None
     try:
         with open(path, "rb") as f:
             for line in f:
-                if b'"custom-title"' in line or b'"agent-name"' in line:
+                if b'"custom-title"' in line or b'"agent-name"' in line or b'"ai-title"' in line:
                     try:
                         e = json.loads(line)
                     except ValueError:
                         continue
-                    title = e.get("customTitle") or e.get("agentName") or title
+                    if e.get("type") == "ai-title":
+                        made_up = e.get("aiTitle") or made_up
+                    else:
+                        title = e.get("customTitle") or e.get("agentName") or title
     except OSError:
         pass
+    title = title or made_up
     _titles[path] = (size, title)
     return title
 

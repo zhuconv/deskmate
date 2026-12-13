@@ -9,6 +9,8 @@
 //              ("slow" too: a long one).
 //   "exit"     exits mid-turn, as a crashed adapter would.
 //   "which model"  answers with the model and the effort the session runs on.
+//   "titled"   also names the session a moment in (session_info_update), once, as claude-agent-acp does with
+//              the title Claude Code gives a session.
 //
 // Its sessions report a model and an effort as config options, shaped as claude-agent-acp's are (a "default" that
 // names its model in its description, versioned models, an older generation), and take session/set_config_option.
@@ -17,6 +19,7 @@ import { createInterface } from "node:readline";
 let nextId = 1000;
 const waiting = new Map();
 let cancelled = null; // resolves the running prompt's cancel
+let titled = false; // the session has its name
 
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n");
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -159,6 +162,11 @@ async function prompt(id, params) {
     cancelled = null;
     send({ id, result: { stopReason: "end_turn" } });
     return;
+  }
+  if (/\btitled\b/i.test(text) && !titled) {
+    titled = true;
+    setTimeout(() => update(sessionId, { sessionUpdate: "session_info_update", title: "Expense form date",
+      updatedAt: new Date().toISOString() }), 1500);
   }
   const work = /stress/i.test(text) ? stress(sessionId, live)
     : /\bscript\b/i.test(text) ? scripted(sessionId, text, live) : normal(sessionId, text, live);

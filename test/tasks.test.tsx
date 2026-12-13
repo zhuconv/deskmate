@@ -57,6 +57,22 @@ withAgent("sends a task, shows its thinking and steps, asks before a click, then
   expect(handedBack(app).length).toBe(0);
 });
 
+withAgent("goes by its first message until the agent names the conversation, then by that name", async () => {
+  const app = await setUp();
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
+  await app.type("id:composer", "Fill in the date on the expense form, titled");
+  await app.submit("id:composer");
+  await app.waitFor("label:Tasks >> text:Fill in the date on the expense form, titled", { timeout: 5000 });
+  await app.waitFor("label:Tasks >> text:Expense form date", { timeout: 15000 });
+  expect(app.shows("label:Tasks >> text:Fill in the date on the expense form, titled")).toBe(false);
+  // The message itself stays in the conversation.
+  expect(app.shows("id:transcript >> text:Fill in the date on the expense form, titled")).toBe(true);
+  await app.waitFor("text:Test agent asks to click text field “Date”", { timeout: 15000 });
+  await app.press("text:Deny");
+  await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 15000 });
+});
+
 withAgent("queues a message while the agent works, and stops a turn", async () => {
   const app = await setUp();
   await app.press("id:more");

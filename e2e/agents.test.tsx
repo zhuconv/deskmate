@@ -70,6 +70,11 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
     console.log(`${label} screen: ${texts.join(" | ")}`);
     expect(texts.some((t) => t.includes("Error:") || t.includes("Couldn't start"))).toBe(false);
     expect(texts.some((t) => /\b2\b|two/i.test(t) && !t.includes(QUESTION))).toBe(true);
+    // claude-agent-acp sends the title Claude Code gives the session: the task goes by it, not by the question.
+    // The others keep the question unless their adapter names the session too.
+    const named = () => !app.shows(`label:Tasks >> text:${QUESTION}`);
+    if (kind === "claude") await app.waitUntil(named, { timeout: 30000 });
+    console.log(`${label} task name: ${named() ? "the agent's own" : "the question"}`);
   });
 }
 

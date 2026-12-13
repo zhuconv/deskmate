@@ -38,6 +38,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 export class Task {
   readonly started = Date.now();
+  /** The task's name: its first message, until the agent names the conversation (claude-agent-acp sends the title
+   * Claude Code gives a session, a few seconds after the first message). */
   readonly title = signal("");
   readonly state = signal<TaskState>("starting");
   readonly items = signal<Item[]>([]);
@@ -66,6 +68,8 @@ export class Task {
 
   private conn: AcpConnection | null = null;
   private sessionId: string | null = null;
+  /** The first message, one line: the task's name until the agent names it, and again if the agent takes its name back. */
+  private firstMessage = "";
   private readonly convo: Conversation = newConversation(homedir());
   private reply: ((result: unknown) => void) | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -92,7 +96,8 @@ export class Task {
   /** Starts the agent, then sends it the first message. */
   async begin(text: string) {
     // Long enough for the header; the sidebar and the watch bar cut it to their width.
-    this.title.set(oneLine(text, 120));
+    this.firstMessage = oneLine(text, 120);
+    this.title.set(this.firstMessage);
     addUser(this.convo, text, Date.now());
     this.working = true;
     this.flush(true);
@@ -402,9 +407,15 @@ export class Task {
     if (method !== "session/update") return;
     const p = params as { sessionId?: string; update?: unknown };
     if (this.sessionId && p.sessionId && p.sessionId !== this.sessionId) return;
-    const update = p.update as { sessionUpdate?: string; configOptions?: ConfigOption[] } | null | undefined;
+    const update = p.update as
+      { sessionUpdate?: string; configOptions?: ConfigOption[]; title?: string | null } | null | undefined;
     if (update?.sessionUpdate === "config_option_update") {
       this.takeOptions(update.configOptions);
+      return;
+    }
+    if (update?.sessionUpdate === "session_info_update") {
+      // A title the agent gave the conversation names the task; null takes it back. No title: nothing changed.
+      if (update.title !== undefined) this.title.set(oneLine(update.title, 120) || this.firstMessage);
       return;
     }
     if (applyUpdate(this.convo, p.update, Date.now())) this.flush();
