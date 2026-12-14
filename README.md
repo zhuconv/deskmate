@@ -46,7 +46,8 @@ Early release, for Macs with Apple silicon. Deskmate isn't signed with an Apple 
   ```
 
 - The patched cua-driver, `CuaDriverLocal.app`. Agents use it to operate your apps; Watch, Take over and Pause on touch
-  need it. Building it needs Rust ([rustup.rs](https://rustup.rs)):
+  need it. Building it needs Rust ([rustup.rs](https://rustup.rs)) and Xcode Command Line Tools
+  (`xcode-select --install`):
 
   ```sh
   git clone https://github.com/zhuconv/cua && cd cua && git checkout 4849a7582
