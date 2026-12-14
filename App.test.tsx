@@ -1,5 +1,6 @@
 // Headless: the app against canned backend answers.
 import { expect, open, test, type StubRequest, type StubResponse } from "nsh/test";
+import manifest from "./nsh.json";
 
 const BASE = "http://127.0.0.1:47811/testtoken/";
 const NOW = 1_800_000_000;
@@ -269,7 +270,7 @@ test("This Mac and the version are in Settings, from the ⋯ menu, not in the wi
   await app.press("id:more");
   await app.press("id:menu-settings");
   await app.waitFor("text:This Mac", { timeout: 2000 });
-  await app.waitFor("text:Deskmate 0.1.0", { timeout: 1000 });
+  await app.waitFor(`text:Deskmate ${manifest.version}`, { timeout: 1000 });
 });
 
 /** The app with nothing answering on the backend's port, where `checkout` says whether ~/.local/share/deskmate has the

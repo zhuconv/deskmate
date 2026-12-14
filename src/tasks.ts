@@ -1,4 +1,5 @@
 // Tasks the app started: one ACP agent process each, its conversation, and what it waits on.
+import manifest from "../nsh.json";
 import { batch, signal } from "nsh";
 import { homedir } from "os";
 import { agentDone, returnWindow, sendControl, type DriverAgent, type Item, type Live } from "./api";
@@ -262,7 +263,7 @@ export class Task {
       protocolVersion: 1,
       // Forms: the questions an agent asks the person (Claude's AskUserQuestion), shown in the approval sheet.
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, elicitation: { form: {} } },
-      clientInfo: { name: "deskmate", title: "Deskmate", version: "0.1.0" },
+      clientInfo: { name: "deskmate", title: "Deskmate", version: manifest.version },
     }, 30_000);
     const params = await sessionParams(this.kind, cwd, this.tag ?? null);
     const session = await conn.request<{ sessionId: string; configOptions?: ConfigOption[] }>("session/new", params, 60_000);
