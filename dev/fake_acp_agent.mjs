@@ -13,6 +13,8 @@
 //              the title Claude Code gives a session.
 //   "send"     asks before sending (elicitation/create), as claude-agent-acp sends Claude's AskUserQuestion: only
 //              when the app said it shows forms, as the adapter offers the tool only then. Says what the answer was.
+//   "withdraw" asks, then takes the question back unanswered ($/cancel_request), as codex-acp does when Codex's turn
+//              ends with its question open, and finishes the turn.
 //
 // Its sessions report a model and an effort as config options, shaped as claude-agent-acp's are (a "default" that
 // names its model in its description, versioned models, an older generation), and take session/set_config_option.
@@ -170,6 +172,21 @@ async function prompt(id, params) {
     titled = true;
     setTimeout(() => update(sessionId, { sessionUpdate: "session_info_update", title: "Expense form date",
       updatedAt: new Date().toISOString() }), 1500);
+  }
+  if (/\bwithdraw\b/i.test(text) && forms) {
+    live.message = "m-withdraw";
+    const asked = ++nextId;
+    waiting.set(asked, () => undefined); // the app's late answer goes nowhere
+    send({ id: asked, method: "elicitation/create", params: { mode: "form", sessionId, message: "Tea or coffee?",
+      requestedSchema: { type: "object", properties: {
+        question_0: { type: "string", title: "Drink", oneOf: [{ const: "Tea", title: "Tea" }, { const: "Coffee", title: "Coffee" }] },
+      } } } });
+    await sleep(1500);
+    send({ method: "$/cancel_request", params: { requestId: asked } });
+    await stream(sessionId, "agent_message_chunk", "Nobody answered, so I left it.", 2, 20, live);
+    cancelled = null;
+    send({ id, result: { stopReason: live.stop ? "cancelled" : "end_turn" } });
+    return;
   }
   if (/\bsend\b/i.test(text)) {
     live.message = "m-send";

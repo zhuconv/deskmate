@@ -4,6 +4,7 @@
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { homedir } from "os";
 import { run, spawn } from "process";
+import type { QuestionIn } from "./forms";
 
 export type AgentKind = "claude" | "codex" | "agy" | "test";
 
@@ -191,17 +192,53 @@ export function claudeSystemPrompt(now = new Date()): string {
       + "instead of separate calls. A failed call throws with the script line and the nearest elements; fix the script "
       + "and run it again from the step that failed. Use run_steps or single tools only for one-off actions. Pass "
       + "\"timeout_ms\": 120000 on every run_script call.",
-    "- A click, scroll or typing can come back unverifiable: the input went out, but the driver couldn't see its "
-      + "effect. When your next step depends on it, look again yourself; otherwise carry on. Don't report unconfirmed "
-      + "steps to the user: they can't act on them.",
-    "- Before any step that can't be undone, ask the user with AskUserQuestion and wait for the answer: sending a "
-      + "message, an email or an invitation, posting or publishing, submitting a form that someone else receives, paying "
-      + "or buying, deleting something for good. Say exactly what will happen (who gets which text, what is paid to "
-      + "whom), and offer to go ahead or not. Steps that can be undone need no question: scrolling, opening, moving or "
-      + "closing windows, switching views, creating, renaming or moving folders, notes and templates.",
+    ...stepRules(CLAUDE_ASKS),
     "- When you finish, say what you did and what you found. If you can't go on without the user, stop and ask them.",
   ].join("\n");
 }
+
+/** How Claude asks: AskUserQuestion, which its adapter sends the app as a form while the turn waits. */
+const CLAUDE_ASKS = "ask the user with AskUserQuestion and wait for the answer";
+
+/** How Codex and agy ask: each has a question tool of its own that its adapter sends the app as a form (codex-acp:
+ * request_user_input_async, agy: ask_question), shown as Claude's questions are; the prompt names it by what it does.
+ * A question in a chat message would only end the turn, with nothing to press. */
+const OWN_TOOL_ASKS = "ask the user with your tool for asking the user a question (not in a chat message) and wait "
+  + "for the answer";
+
+/** The person's rules for two kinds of steps (12-13). A step the driver couldn't confirm isn't reported: the person
+ * can't act on it. A step that can't be undone waits for the person's yes, asked as `asks` says. */
+function stepRules(asks: string): string[] {
+  return [
+    "- A click, scroll or typing can come back unverifiable: the input went out, but the driver couldn't see its "
+      + "effect. When your next step depends on it, look again yourself; otherwise carry on. Don't report unconfirmed "
+      + "steps to the user: they can't act on them.",
+    `- Before any step that can't be undone, ${asks}: sending a message, an email or an invitation, posting or `
+      + "publishing, submitting a form that someone else receives, paying or buying, deleting something for good. Say "
+      + "exactly what will happen (who gets which text, what is paid to whom), and offer to go ahead or not. Steps that "
+      + "can be undone need no question: scrolling, opening, moving or closing windows, switching views, creating, "
+      + "renaming or moving folders, notes and templates.",
+  ];
+}
+
+/** What a session that keeps its agent's own system prompt gets added to it: Codex's and agy's always (codex-acp and
+ * agy only append), Claude's when the app has no driver of its own to give it (it then keeps the person's Claude
+ * Code setup). The person's two rules, and for Codex and agy what to do when no answer comes: Codex's question
+ * doesn't hold its turn (it waits by sleeping, some minutes), and agy's can time out. */
+export function appendedPrompt(kind: AgentKind): string {
+  const asks = kind === "claude" ? CLAUDE_ASKS : OWN_TOOL_ASKS;
+  return [
+    "You work on the user's Mac for them, in Deskmate: an app that shows the user your work and your questions.",
+    ...stepRules(asks),
+    ...(kind === "claude" ? [] : ["- Go ahead with such a step only on the user's yes. If no answer comes, leave it "
+      + "undone and say what you were about to do."]),
+  ].join("\n");
+}
+
+/** Where an agent's form puts a lone question: claude-agent-acp in the form's message, its field's title a short
+ * header; codex-acp and agy in the field's title, the message a line of their own ("Codex keeps working while you
+ * answer…", "The agent has a question."). The test agent sends Claude's shape. */
+export const QUESTION_IN: Record<AgentKind, QuestionIn> = { claude: "message", codex: "title", agy: "title", test: "message" };
 
 /** Where our driver's install keeps the skill pack of the build it installed (the fork's install-local.sh). */
 const driverSkill = () => `${home()}/.cua-driver-local/packages/current/Skills/cua-driver`;
@@ -248,16 +285,21 @@ async function ensureClaudeWorkspace(cwd: string) {
   await run(copy.command, copy.args, { timeoutMs: 15_000 }).catch(() => null);
 }
 
-/** What session/new takes for this kind: where it works, its MCP servers (our driver's tagged with `tag`), and
- * Claude's own options. */
+/** What session/new takes for this kind: where it works, its MCP servers (our driver's tagged with `tag`), what its
+ * system prompt gets (see appendedPrompt), and Claude's own options. */
 export async function sessionParams(kind: AgentKind, cwd: string, tag: string | null = null): Promise<Record<string, unknown>> {
   const driver = kind === "claude" || kind === "codex" ? await patchedDriver(tag) : null;
   const claude = { disallowedTools: CLAUDE_DISALLOWED };
-  // Without the patched daemon the agent keeps its own config, with the cua-driver it names.
-  if (!driver) return kind === "claude" ? { cwd, mcpServers: [], _meta: { claudeCode: { options: claude } } } : { cwd, mcpServers: [] };
-  // Claude: the patched driver is the session's only MCP server. Codex: it takes the place of the
-  // config.toml entry of the same name, for this session only.
-  if (kind === "codex") return { cwd, mcpServers: [driver] };
+  const append = (text: string) => ({ mode: "append", content: [{ type: "text", text }] });
+  // agy keeps the cua-driver its own config names; it takes an appended prompt under its own _meta key (the ACP
+  // systemPrompt field it ignores).
+  if (kind === "agy") return { cwd, mcpServers: [], _meta: { antigravity: { systemPrompt: { append: appendedPrompt(kind) } } } };
+  // Codex: the patched driver takes the place of the config.toml entry of the same name, for this session only.
+  // Without it the agent keeps its own config, with the cua-driver it names.
+  if (kind === "codex") return { cwd, mcpServers: driver ? [driver] : [], systemPrompt: append(appendedPrompt(kind)) };
+  if (kind === "test") return { cwd, mcpServers: [] };
+  if (!driver) return { cwd, mcpServers: [], systemPrompt: append(appendedPrompt(kind)), _meta: { claudeCode: { options: claude } } };
+  // Claude with the patched driver as its only MCP server: the app's own system prompt and setup.
   await ensureClaudeWorkspace(cwd);
   return {
     cwd,

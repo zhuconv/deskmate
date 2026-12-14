@@ -2,8 +2,8 @@
 import { batch, signal } from "nsh";
 import { homedir } from "os";
 import { agentDone, returnWindow, sendControl, type DriverAgent, type Item, type Live } from "./api";
-import { AcpConnection, RpcError } from "./acp/connection";
-import { AGENT_LABELS, ensureDriverShim, ensureWorkDir, launchOf, sessionParams, type AgentKind } from "./acp/agents";
+import { AcpConnection, RpcError, type OnWithdrawn } from "./acp/connection";
+import { AGENT_LABELS, ensureDriverShim, ensureWorkDir, launchOf, QUESTION_IN, sessionParams, type AgentKind } from "./acp/agents";
 import {
   cachedOptions, concreteModel, DEFAULT_MODEL, effortFor, effortOption, EFFORT_OPTIONS, keepOptions, MODEL_OPTION, modelOption, namedDefault,
   optionValues, pickModelFor, preferredModel, type ConfigOption,
@@ -256,7 +256,7 @@ export class Task {
     const conn = new AcpConnection(launch.command, launch.args, cwd);
     this.conn = conn;
     conn.onNotification = (method, params) => this.notified(method, params);
-    conn.onRequest = (method, params) => this.requested(method, params);
+    conn.onRequest = (method, params, onWithdrawn) => this.requested(method, params, onWithdrawn);
     conn.onExit = () => this.exited();
     await conn.request("initialize", {
       protocolVersion: 1,
@@ -465,8 +465,8 @@ export class Task {
     if (applyUpdate(this.convo, p.update, Date.now())) this.flush();
   }
 
-  private requested(method: string, params: unknown): Promise<unknown> {
-    if (method === "elicitation/create") return this.asked(params);
+  private requested(method: string, params: unknown, onWithdrawn: OnWithdrawn): Promise<unknown> {
+    if (method === "elicitation/create") return this.asked(params, onWithdrawn);
     if (method !== "session/request_permission") return Promise.reject(new RpcError(-32601, `${method} is not supported`));
     const p = params as { toolCall?: { toolCallId?: string; title?: string }; options?: PermissionOption[] };
     this.answer(null); // one question at a time: an older one still open is refused
@@ -476,6 +476,7 @@ export class Task {
     return new Promise((resolve) => {
       this.reply = resolve;
       this.askedAt = Date.now() / 1000;
+      this.dropWhenWithdrawn(onWithdrawn, resolve);
       batch(() => {
         this.approval.set({ what, detail, options: Array.isArray(p.options) ? p.options : [] });
         this.state.set("asking");
@@ -484,20 +485,29 @@ export class Task {
     });
   }
 
-  /** The agent asks the person something with a form (ACP elicitation/create; claude-agent-acp sends Claude's
-   * AskUserQuestion so, as it does before a step that can't be undone). Its questions come one at a time in the
-   * approval sheet. A form no button can answer is declined: the agent hears the person passed on it. */
-  private asked(params: unknown): Promise<unknown> {
+  /** The agent asks the person something with a form (ACP elicitation/create): Claude's AskUserQuestion, Codex's and
+   * agy's own question tools, as each does before a step that can't be undone. Its questions come one at a time in
+   * the approval sheet. A form no button can answer is declined: the agent hears the person passed on it. */
+  private asked(params: unknown, onWithdrawn: OnWithdrawn): Promise<unknown> {
     const p = params as { mode?: string; message?: string; requestedSchema?: FormSchema };
-    const questions = p.mode === "form" ? formQuestions(p.requestedSchema, p.message ?? "") : [];
+    const questions = p.mode === "form" ? formQuestions(p.requestedSchema, p.message ?? "", QUESTION_IN[this.kind]) : [];
     if (!questions.length) return Promise.resolve({ action: "decline" });
     this.answer(null); // one question at a time: an older one still open is refused
     this.form = { questions, at: 0, content: {} };
     return new Promise((resolve) => {
       this.reply = resolve;
       this.askedAt = Date.now() / 1000;
+      this.dropWhenWithdrawn(onWithdrawn, resolve);
       this.showQuestion();
       this.flush(true);
+    });
+  }
+
+  /** The agent took its question back (codex-acp does when Codex's turn ends with it unanswered): the sheet goes,
+   * as it would for a question the person no longer can answer. */
+  private dropWhenWithdrawn(onWithdrawn: OnWithdrawn, reply: (value: unknown) => void) {
+    onWithdrawn(() => {
+      if (this.reply === reply) this.answer(null);
     });
   }
 

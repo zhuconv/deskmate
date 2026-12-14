@@ -37,3 +37,26 @@ test("yes or no, bare enums, and forms no button can answer", () => {
   expect(formQuestions({ properties: { name: { type: "string", title: "Name" } } }, "Your name?")).toEqual([]);
   expect(formQuestions(null, "Nothing")).toEqual([]);
 });
+
+test("Codex's and agy's lone question is its field's title: their message is a line of their own", () => {
+  // As codex-acp 2.6.0 sends Codex's request_user_input_async (seen 12-13).
+  const codex = formQuestions({
+    properties: {
+      question_0: { type: "string", title: "Red or blue?", _meta: { codex: { isOther: true, isSecret: false } }, oneOf: [
+        { const: "Red", title: "Red" }, { const: "Blue", title: "Blue" },
+        { const: "None of the above", title: "None of the above", description: "Provide a different answer in the note field." }] },
+      question_0_note: { type: "string" },
+    },
+  }, "Codex keeps working while you answer. An answer sent after it finishes is not delivered.", "title");
+  expect(codex.map((q) => q.text)).toEqual(["Red or blue?"]);
+  expect(codex[0].choices.map((c) => c.label)).toEqual(["Red", "Blue", "None of the above"]);
+  // As agy 1.5.29 sends its ask_question: an answer's value is its number.
+  const agy = formQuestions({
+    properties: {
+      q1: { type: "string", title: "Red or blue?", oneOf: [{ const: "1", title: "Red" }, { const: "2", title: "Blue" }] },
+      q1_other: { type: "string", title: "Other", description: "Optional free-form answer to: Red or blue?" },
+    },
+  }, "The agent has a question.", "title");
+  expect(agy).toEqual([{ key: "q1", text: "Red or blue?",
+    choices: [{ label: "Red", value: "1" }, { label: "Blue", value: "2" }] }]);
+});

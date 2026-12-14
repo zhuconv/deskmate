@@ -8,6 +8,10 @@ export class RpcError extends Error {
   }
 }
 
+/** Registers what to do if the agent takes its request back before it is answered (`$/cancel_request`: codex-acp
+ * does so with a question still open when Codex's turn ends). */
+export type OnWithdrawn = (then: () => void) => void;
+
 interface Waiting {
   method: string;
   resolve: (result: unknown) => void;
@@ -28,12 +32,14 @@ export class AcpConnection {
   private readonly child: ChildProcess;
   private nextId = 0;
   private readonly waiting = new Map<number, Waiting>();
+  /** The agent's requests still being answered, by id: what to do if it takes one back. */
+  private readonly answering = new Map<string, () => void>();
   private readonly errLines: string[] = [];
   /** How the process ended, once it has. */
   ended: ExitResult | null = null;
   onNotification: (method: string, params: unknown) => void = () => undefined;
   /** Answers the agent's requests: what it resolves with goes back as the result, what it throws as the error. */
-  onRequest: (method: string, params: unknown) => Promise<unknown> = async (method) => {
+  onRequest: (method: string, params: unknown, onWithdrawn: OnWithdrawn) => Promise<unknown> = async (method) => {
     throw new RpcError(-32601, `${method} is not supported`);
   };
   onExit: (result: ExitResult) => void = () => undefined;
@@ -102,6 +108,7 @@ export class AcpConnection {
     }
     if (typeof message.method === "string") {
       if (message.id !== undefined && message.id !== null) void this.answer(message.id, message.method, message.params);
+      else if (message.method === "$/cancel_request") this.withdrawn(message.params);
       else this.onNotification(message.method, message.params);
       return;
     }
@@ -118,13 +125,23 @@ export class AcpConnection {
   }
 
   private async answer(id: number | string, method: string, params: unknown) {
+    let then: (() => void) | null = null;
+    this.answering.set(String(id), () => then?.());
     try {
-      const result = await this.onRequest(method, params);
+      const result = await this.onRequest(method, params, (callback) => { then = callback; });
       this.send({ jsonrpc: "2.0", id, result: result ?? null });
     } catch (error) {
       const rpc = error instanceof RpcError ? error : new RpcError(-32603, String((error as Error)?.message ?? error));
       this.send({ jsonrpc: "2.0", id, error: { code: rpc.code, message: rpc.message, data: rpc.data } });
+    } finally {
+      this.answering.delete(String(id));
     }
+  }
+
+  /** The agent took a request back that is still being answered. */
+  private withdrawn(params: unknown) {
+    const id = (params as { requestId?: unknown } | null)?.requestId;
+    if (typeof id === "number" || typeof id === "string") this.answering.get(String(id))?.();
   }
 
   private exited(result: ExitResult) {

@@ -95,6 +95,18 @@ withAgent("asks before a step that can't be undone, with the agent's own answers
   await app.waitFor("text:You skipped the question, so I sent nothing.", { timeout: 15000 });
 });
 
+withAgent("drops a question the agent takes back unanswered", async () => {
+  const app = await setUp();
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
+  await app.type("id:composer", "Ask me and withdraw");
+  await app.submit("id:composer");
+  await app.waitFor("id:approval >> text:Test agent asks: Tea or coffee?", { timeout: 15000 });
+  await app.waitFor("text:Nobody answered, so I left it.", { timeout: 15000 });
+  expect(app.shows("id:approval")).toBe(false);
+  expect(app.shows("label:Needs approval")).toBe(false);
+});
+
 withAgent("queues a message while the agent works, and stops a turn", async () => {
   const app = await setUp();
   await app.press("id:more");

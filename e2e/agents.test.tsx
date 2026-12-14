@@ -1,6 +1,7 @@
 // The real agents through ACP, each a short model call:
 //   DESKMATE_E2E=claude,agy,codex nsh test e2e/agents.test.tsx                 a question with no tools
 //   DESKMATE_E2E=claude-ask nsh test e2e/agents.test.tsx                        Claude asks with AskUserQuestion; the test answers
+//   DESKMATE_E2E=codex-ask,agy-ask nsh test e2e/agents.test.tsx                 Codex and agy ask with their own tools; the test answers
 //   DESKMATE_E2E=claude-tool,claude-shim,codex-driver nsh test e2e/agents.test.tsx   (needs CuaDriverLocal.app, see src/acp/agents.ts)
 //                                                                                    the patched cua-driver, read-only
 import { expect, open, test } from "nsh/test";
@@ -102,6 +103,32 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
   console.log(`Claude then: ${after.slice(-3).join(" | ")}`);
   expect(after.some((t) => /coffee/i.test(t) && !/tea or coffee/i.test(t) && !t.startsWith("Claude asks"))).toBe(true);
 }, REAL_AGENT_MS);
+
+// Codex and agy ask with question tools of their own, which their adapters send as forms: the sheet shows the question
+// itself (their forms put it in the field's title, not in the message), and the answer reaches the agent.
+for (const [key, label] of [["codex-ask", "Codex"], ["agy-ask", "agy"]] as const) {
+  (wanted.includes(key) ? test : test.skip)(`${label} asks with its own question tool and the app shows it`, async () => {
+    const app = await setUp();
+    await app.press("id:more");
+    await app.press("id:menu-new-task");
+    await pickAgent(app, label);
+    await app.type("id:composer", "Don't use any cua-driver tools. With your tool for asking the user a question, ask me "
+      + "once whether I want tea or coffee, with exactly those two options, and wait for my answer. Then tell me in one "
+      + "sentence what I answered.");
+    await app.submit("id:composer");
+    await app.waitUntil(() => app.shows("id:approval") || !app.shows("label:Stop"), { timeout: 180000 });
+    const question = app.texts().filter((t) => t.startsWith(`${label} asks`));
+    console.log(`${label} asked: ${question.join(" | ") || "nothing"}; screen: ${app.texts().join(" | ")}`);
+    expect(question.some((t) => /tea/i.test(t) && /coffee/i.test(t))).toBe(true);
+    const coffee = app.texts().find((t) => /^coffee\b/i.test(t));
+    expect(coffee !== undefined).toBe(true);
+    await app.press(`id:approval >> text:${coffee}`);
+    await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 180000 });
+    const after = app.texts();
+    console.log(`${label} then: ${after.slice(-3).join(" | ")}`);
+    expect(after.some((t) => /coffee/i.test(t) && !/tea or coffee/i.test(t) && !t.startsWith(`${label} asks`))).toBe(true);
+  }, REAL_AGENT_MS);
+}
 
 // One read-only cua-driver call through the driver the app hands Claude (CuaDriverLocal.app when it is ready).
 // If Claude asks first, the test refuses: it never approves a real agent's request.
