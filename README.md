@@ -28,7 +28,6 @@ Early release, for Macs with Apple silicon. Deskmate isn't signed with an Apple 
 ## Requirements
 
 - A Mac with Apple silicon, on macOS 14 or later.
-- Xcode Command Line Tools, for the `python3` that Deskmate's background service runs on: `xcode-select --install`.
 - At least one agent, signed in (run it once in Terminal). Deskmate looks for each in one place only:
 
   | Agent | Install | Where Deskmate looks |
@@ -66,8 +65,8 @@ Early release, for Macs with Apple silicon. Deskmate isn't signed with an Apple 
 3. macOS blocks the first open, as Deskmate isn't signed with an Apple Developer ID. Open it once, then press
    **Open Anyway** in System Settings › Privacy & Security. Once the checksum matches, this does the same:
    `xattr -dr com.apple.quarantine /Applications/Deskmate.app`.
-4. Open Deskmate. It starts its background service, which listens on 127.0.0.1 only and quits 15 minutes after
-   Deskmate stops using it. Settings (⌘,) shows whether it runs.
+4. Open Deskmate. It starts its background service, which listens on 127.0.0.1 only and stops when you quit
+   Deskmate. Settings (⌘,) shows whether it runs.
 
 To remove Deskmate, quit it and delete `/Applications/Deskmate.app` and
 `~/Library/Application Support/io.github.zhuconv.deskmate`. CuaDriverLocal and `~/.zenius/agents` stay until you
@@ -107,8 +106,9 @@ flowchart LR
   [zhuconv/cua](https://github.com/zhuconv/cua), which adds what Watch, Take over and Pause on touch need: a live
   feed of the agent's cursor, handing a window between you and the agent, noticing your clicks in the agent's window,
   and keeping a window drawing behind yours.
-- **The background service** (`backend/`, Python's standard library only) follows the driver's cursor feed and the
-  transcripts of terminal sessions, and brings windows forward for Watch.
+- **The background service** (`backend/`, a small Rust program the app ships and starts) follows the driver's cursor
+  feed and the transcripts of terminal sessions, holds a window while you take it over, and brings windows forward for
+  Watch. It lives outside the app because the app can't reach the driver's local socket itself.
 
 ## Privacy
 
@@ -120,8 +120,12 @@ flowchart LR
 ## Development
 
 Deskmate is built with [NSH](https://nsh.dev) 0.9: its interface is TSX that each platform draws with native controls.
+Its background service is Rust: build it first, and again after changing `backend/` (it needs
+[Rust](https://rustup.rs), as the driver does).
 
 ```sh
+scripts/build-backend.sh                                      # the background service, which the app ships
+(cd backend && cargo test)                                    # its tests
 nsh run                                                       # the app, with hot reload
 nsh check                                                     # type-check
 DESKMATE_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs nsh test      # headless tests, with a scripted agent
@@ -135,7 +139,7 @@ Tests run headless, except those whose first lines say `--target macos`: they op
 |---|---|
 | `App.tsx`, `src/` | The app: tasks, the ACP client (`src/acp/`), Watch, the window |
 | `src/obf/` | Interface components from OpenBitFun |
-| `backend/` | The background service the app ships: `server.py` and its page |
+| `backend/` | The background service the app ships and starts (Rust) |
 | `dev/` | A stand-in background service and a scripted agent, to try the app without agents |
 | `test/`, `e2e/` | Headless tests; tests with real agents or a real window |
 

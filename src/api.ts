@@ -1,10 +1,9 @@
-// The backend: Deskmate's server (zhuconv/deskmate-server), on 127.0.0.1 under a random token that only this user
-// can read. The app ships a copy of it (backend/, from scripts/sync-backend.sh) for a Mac without a checkout.
-import { exists, mkdir, readFile, writeFile } from "fs/promises";
+// The backend: Deskmate's background service (backend/, a Rust program), on 127.0.0.1 under a random token that only
+// this user can read. The app ships it and starts it when nothing answers.
+import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import { homedir } from "os";
-import { spawn, type ChildProcess } from "process";
-import shippedServer from "../backend/server.py?url";
-import shippedPage from "../backend/index.html?url";
+import { run, spawn, type ChildProcess } from "process";
+import shippedBackend from "../backend/target/release/deskmate-backend?url";
 
 export interface Agent {
   id: string;
@@ -248,28 +247,28 @@ export function isDown(error: unknown): boolean {
 }
 
 // ---- starting the backend ----
-// It quits after 15 minutes without a viewer and nothing starts it at login, so the app starts it when nothing
-// answers, as Raycast's command does, logging to the same file. Tests and the fake backend (DESKMATE_PORT) bring
-// their own.
-const SERVER_LOG = "Library/Logs/zenius-agent/deskmate-server.log";
+// The app starts it when nothing answers; NSH ends it with the app (else it quits after 15 minutes without the
+// app). Tests and the fake backend (DESKMATE_PORT) bring their own.
+const SERVER_LOG = "Library/Logs/Deskmate/backend.log";
 let server: ChildProcess | null = null;
 let starting = false;
 let startedAt = 0;
 let startFailed: string | null = null;
 
-/** The server to run: a checkout of it (~/.local/share/deskmate, where Raycast's command runs it too), else the copy
- * the app ships, written out where the app may write; again at each start, so an updated app runs its own. */
-async function serverScript(home: string): Promise<string> {
-  const checkout = `${home}/.local/share/deskmate/server.py`;
-  if (await exists(checkout)) return checkout;
+/** The backend the app ships, written out where the app may write and made executable; again at each start, so an
+ * updated app runs its own. It goes in under another name first: one still running keeps its own file. */
+async function backendProgram(home: string): Promise<string> {
   const dir = `${home}/Library/Application Support/io.github.zhuconv.deskmate/backend`;
   await mkdir(dir, { recursive: true });
-  for (const [url, name] of [[shippedServer, "server.py"], [shippedPage, "index.html"]]) {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`the app's copy of ${name} is missing`);
-    await writeFile(`${dir}/${name}`, await response.text());
-  }
-  return `${dir}/server.py`;
+  const response = await fetch(shippedBackend);
+  if (!response.ok) throw new Error("the app's copy of its backend is missing");
+  const program = `${dir}/deskmate-backend`;
+  await writeFile(`${program}.new`, new Uint8Array(await response.arrayBuffer()));
+  // NSH's fs has no chmod: the system's does it.
+  const chmod = await run("/bin/chmod", ["755", `${program}.new`], { timeoutMs: 10_000 });
+  if (chmod.code !== 0) throw new Error(`chmod failed (${chmod.stderr.trim() || `status ${chmod.code}`})`);
+  await rename(`${program}.new`, program);
+  return program;
 }
 
 export function startBackend(): void {
@@ -278,9 +277,10 @@ export function startBackend(): void {
   startFailed = null;
   starting = true;
   const home = homedir();
-  void serverScript(home)
-    .then((script) => {
-      const child = spawn("/usr/bin/python3", [script, "--log", `${home}/${SERVER_LOG}`]);
+  void backendProgram(home)
+    .then((program) => {
+      // A program in the person's home folder starts through env (see fromHome in acp/agents.ts).
+      const child = spawn("/usr/bin/env", [program, "--log", `${home}/${SERVER_LOG}`]);
       server = child;
       child.on("exit", (result) => {
         if (server === child) server = null;

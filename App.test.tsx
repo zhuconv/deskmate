@@ -273,10 +273,11 @@ test("This Mac and the version are in Settings, from the ⋯ menu, not in the wi
   await app.waitFor(`text:Deskmate ${manifest.version}`, { timeout: 1000 });
 });
 
-/** The app with nothing answering on the backend's port, where `checkout` says whether ~/.local/share/deskmate has the
- * backend: what it writes and what it starts. */
-async function startsBackend(checkout: boolean) {
-  const written = new Map<string, string>();
+/** The app with nothing answering on the backend's port: what it writes, runs, renames and starts. */
+async function startsBackend() {
+  const written = new Map<string, { size: number; start: number[] }>();
+  const ran: unknown[][] = [];
+  const renamed: unknown[][] = [];
   const spawned: unknown[][] = [];
   const app = await open("./App.tsx", {
     width: 1200,
@@ -285,33 +286,39 @@ async function startsBackend(checkout: boolean) {
     modules: {
       "fs/promises": {
         readFile: "testtoken\n",
-        exists: checkout,
         mkdir: null,
-        writeFile: (path: string, data: string) => {
-          written.set(path, data);
+        // A stand-in gets the bytes as an object keyed by their index.
+        writeFile: (path: string, data: Record<string, number>) => {
+          written.set(path, { size: Object.keys(data).length, start: [data[0], data[1], data[2], data[3]] });
         },
+        rename: (...args: unknown[]) => { renamed.push(args); },
       },
       os: { homedir: "/Users/test" },
-      process: { spawn: (...args: unknown[]) => { spawned.push(args); } },
+      process: {
+        run: (...args: unknown[]) => {
+          ran.push(args);
+          return { code: 0, stdout: "", stderr: "" };
+        },
+        spawn: (...args: unknown[]) => { spawned.push(args); },
+      },
     },
     network: { [`GET ${BASE}*`]: { error: "connection refused" } },
   });
   await app.waitUntil(() => spawned.length > 0, { timeout: 5000 });
-  return { written, spawned };
+  return { written, ran, renamed, spawned };
 }
 
-const LOG = "/Users/test/Library/Logs/zenius-agent/deskmate-server.log";
+const LOG = "/Users/test/Library/Logs/Deskmate/backend.log";
 
-test("with nothing answering, it starts the backend's checkout when there is one", async () => {
-  const { written, spawned } = await startsBackend(true);
-  expect(spawned[0]).toEqual(["/usr/bin/python3", ["/Users/test/.local/share/deskmate/server.py", "--log", LOG]]);
-  expect(written.size).toBe(0);
-});
-
-test("with nothing answering and no checkout, it starts the copy of the backend it ships", async () => {
-  const { written, spawned } = await startsBackend(false);
-  const dir = "/Users/test/Library/Application Support/io.github.zhuconv.deskmate/backend";
-  expect(spawned[0]).toEqual(["/usr/bin/python3", [`${dir}/server.py`, "--log", LOG]]);
-  expect(written.get(`${dir}/server.py`)?.includes("def chat_wait(")).toBe(true);
-  expect(written.get(`${dir}/index.html`)?.includes("<html")).toBe(true);
+test("with nothing answering, it writes out the backend it ships, makes it executable and starts it", async () => {
+  const { written, ran, renamed, spawned } = await startsBackend();
+  const program = "/Users/test/Library/Application Support/io.github.zhuconv.deskmate/backend/deskmate-backend";
+  // The whole program, under another name first, so a backend still running keeps its file.
+  const out = written.get(`${program}.new`);
+  expect((out?.size ?? 0) > 100_000).toBe(true);
+  expect(out?.start).toEqual([0xcf, 0xfa, 0xed, 0xfe]); // a 64-bit Mac program
+  expect(ran.some((args) => args[0] === "/bin/chmod" && JSON.stringify(args[1]) === JSON.stringify(["755", `${program}.new`])))
+    .toBe(true);
+  expect(renamed).toEqual([[`${program}.new`, program]]);
+  expect(spawned[0]).toEqual(["/usr/bin/env", [program, "--log", LOG]]);
 });

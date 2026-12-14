@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """A stand-in for Deskmate's backend, for trying the app without a live agent.
 
-It serves the API of ~/.local/share/deskmate/server.py on 127.0.0.1 under the same token
+It serves the API of the real backend (backend/) on 127.0.0.1 under the same token
 (~/Library/Caches/deskmate/token). There are three agents. The first one has a conversation of
 a few hundred items that keeps growing (a thought, a step, sometimes an answer, every 2–3 s). Its
 window picture changes 4 times a second, and its cursor glides somewhere new every 1.2 s and clicks
