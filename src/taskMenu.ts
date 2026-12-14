@@ -1,5 +1,6 @@
-// A task's own actions, from its context menu (a right click on the toolbar's title or on its row in the sidebar):
-// rename it, and copy its title or its agent's session id (`claude --resume <id>` goes on with it in a terminal).
+// A task's own actions, from the menu of its row in the sidebar (a right click): rename it, and copy its title or
+// its agent's session id (`claude --resume <id>` goes on with it in a terminal). A double click on the toolbar's
+// title renames it too.
 import { Clipboard, signal } from "nsh";
 import { isAvailable, Menu } from "nsh/desktop";
 import type { Task } from "./tasks";

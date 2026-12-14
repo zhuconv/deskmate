@@ -1,4 +1,4 @@
-import { cleanup, effect, mount, signal, untracked, View, type InputRef, type Signal, type ViewRef } from "nsh";
+import { cleanup, effect, mount, signal, untracked, View, type InputRef, type PressEvent, type Signal, type ViewRef } from "nsh";
 import { TitleBar } from "nsh/base";
 import { isAvailable, Window } from "nsh/desktop";
 import { sizeToken, space, TextLabel, textRecipe, token, UiTheme } from "./src/obf/appearance";
@@ -11,7 +11,7 @@ import { IconCircleButton } from "./src/obf/iconCircleButton";
 import { AGENT_LABELS, offeredKinds, type AgentKind } from "./src/acp/agents";
 import { LiveBanner, ToolbarLive, useLive, type Live } from "./src/LiveCard";
 import { Input } from "./src/obf/forms";
-import { notice, openTaskMenu, renaming } from "./src/taskMenu";
+import { notice, renaming } from "./src/taskMenu";
 import { ModelPicker } from "./src/ModelPicker";
 import { pickedKind } from "./src/acp/options";
 import { afterWindowButtons, loadSidebar, mainOpen, setUpMenuBar, sidebarOpen, TOOLBAR, WindowControls } from "./src/chrome";
@@ -36,6 +36,21 @@ function Toolbar(props: { live: Live }) {
   const editing = () => !!task() && renaming() === task()!.id;
   const draft = signal("");
   let nameField: InputRef | null = null;
+  // The title is kept out of the title bar's window drag, so its presses are its own: a second press within 0.4 s
+  // (or one the system counts as a double click) renames the task. Told on the press going down: a double click's
+  // second press never ends in onPress.
+  let lastPress = 0;
+  const renameOnDoubleClick = (e: PressEvent) => {
+    const t = task();
+    if (!t || editing()) return;
+    const now = Date.now();
+    if (e.clickCount >= 2 || now - lastPress < 400) {
+      lastPress = 0;
+      renaming.set(t.id);
+    } else {
+      lastPress = now;
+    }
+  };
   effect(() => {
     if (!editing()) return;
     draft.set(untracked(() => task()!.title()));
@@ -63,10 +78,10 @@ function Toolbar(props: { live: Live }) {
       <If when={!sidebarOpen()}>
         <WindowControls />
       </If>
-      {/* The title can be selected and copied; a right click on it renames the task or copies its title or
-          session id, as on its row in the sidebar. */}
-      <View selectable style={{ flex: 1, minWidth: 0, gap: 1 }}
-        onContextMenu={(e) => { const t = task(); if (t) openTaskMenu(t, e.pagePosition, () => {}); }}>
+      {/* A double click on the title renames the task, as a file's name is in the Finder (its row in the sidebar
+          has the menu that renames it or copies its title or session id). */}
+      <View desktop={{ windowDrag: false }} onPressDown={renameOnDoubleClick}
+        style={{ flex: 1, minWidth: 0, gap: 1, cursor: task() && !editing() ? "text" : undefined }}>
         <If when={editing()} else={
           <TextLabel style={{ ...textRecipe("type.flow.control"), fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>
             {title()}
