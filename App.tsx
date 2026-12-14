@@ -36,20 +36,12 @@ function Toolbar(props: { live: Live }) {
   const editing = () => !!task() && renaming() === task()!.id;
   const draft = signal("");
   let nameField: InputRef | null = null;
-  // The title is kept out of the title bar's window drag, so its presses are its own: a second press within 0.4 s
-  // (or one the system counts as a double click) renames the task. Told on the press going down: a double click's
-  // second press never ends in onPress.
-  let lastPress = 0;
+  // The title is kept out of the title bar's window drag, so its presses are its own: a press the system counts as
+  // a double click renames the task. Told on the press going down: a double click's second press never ends in
+  // onPress. A drag still selects the title: in a selectable view, a press that moves past 10 points selects text.
   const renameOnDoubleClick = (e: PressEvent) => {
     const t = task();
-    if (!t || editing()) return;
-    const now = Date.now();
-    if (e.clickCount >= 2 || now - lastPress < 400) {
-      lastPress = 0;
-      renaming.set(t.id);
-    } else {
-      lastPress = now;
-    }
+    if (t && !editing() && e.clickCount >= 2) renaming.set(t.id);
   };
   effect(() => {
     if (!editing()) return;
@@ -78,22 +70,25 @@ function Toolbar(props: { live: Live }) {
       <If when={!sidebarOpen()}>
         <WindowControls />
       </If>
-      {/* A double click on the title renames the task, as a file's name is in the Finder (its row in the sidebar
-          has the menu that renames it or copies its title or session id). */}
-      <View desktop={{ windowDrag: false }} onPressDown={renameOnDoubleClick}
-        style={{ flex: 1, minWidth: 0, gap: 1, cursor: task() && !editing() ? "text" : undefined }}>
-        <If when={editing()} else={
-          <TextLabel style={{ ...textRecipe("type.flow.control"), fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>
-            {title()}
-          </TextLabel>
-        }>
-          <Input testID="rename-task" label="Task name" size="sm" autoFocus value={draft()}
-            inputRef={(ref) => { nameField = ref; }}
-            selectTextOnFocus
-            onValueChange={(value) => draft.set(value)}
-            onSubmit={() => { task()?.rename(draft()); renaming.set(null); }}
-            onBlur={() => renaming.set(null)} />
-        </If>
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        {/* The title, as a file's name in the Finder: a drag across it selects it to copy, a double click renames
+            the task (its row in the sidebar has the menu that renames it or copies its title or session id). As
+            wide as its text, so the rest of the bar still drags the window. */}
+        <View testID="task-title" selectable desktop={{ windowDrag: false }} onPressDown={renameOnDoubleClick}
+          style={{ alignSelf: editing() ? "stretch" : "flex-start", maxWidth: "100%" }}>
+          <If when={editing()} else={
+            <TextLabel style={{ ...textRecipe("type.flow.control"), fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>
+              {title()}
+            </TextLabel>
+          }>
+            <Input testID="rename-task" label="Task name" size="sm" autoFocus value={draft()}
+              inputRef={(ref) => { nameField = ref; }}
+              selectTextOnFocus
+              onValueChange={(value) => draft.set(value)}
+              onSubmit={() => { task()?.rename(draft()); renaming.set(null); }}
+              onBlur={() => renaming.set(null)} />
+          </If>
+        </View>
         <If when={subtitle()}>
           <TextLabel tone="secondary" style={{ ...textRecipe("type.flow.meta"), numberOfLines: 1, textOverflow: "ellipsis" }}>
             {subtitle()}

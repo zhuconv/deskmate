@@ -75,6 +75,32 @@ withAgent("goes by its first message until the agent names the conversation, the
   await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 15000 });
 });
 
+withAgent("a drag across the toolbar's title selects it; a double click renames the task", async () => {
+  const app = await setUp();
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
+  await app.type("id:composer", "Fill in the date on the expense form, titled");
+  await app.submit("id:composer");
+  await app.waitFor("label:Tasks >> text:Expense form date", { timeout: 15000 });
+  // The title takes presses going down only (onPressDown), which `press` does not find: a click is a drag that
+  // stays put. A drag selects: no name field. A click alone renames nothing; a second one at once is a double click.
+  const click = () => app.drag("id:task-title", { x: 0 }, { hold: 0 });
+  await app.drag("id:task-title", { x: 60 });
+  expect(app.shows("id:rename-task")).toBe(false);
+  await app.wait(1000);
+  await click();
+  expect(app.shows("id:rename-task")).toBe(false);
+  await click();
+  await app.waitFor("id:rename-task");
+  await app.type("id:rename-task", " (renamed)");
+  await app.submit("id:rename-task");
+  await app.waitUntil(() => app.texts().some((t) => t.endsWith("(renamed)")), { timeout: 5000 });
+  expect(app.shows("id:rename-task")).toBe(false);
+  await app.waitFor("text:Test agent asks to click text field “Date”", { timeout: 15000 });
+  await app.press("text:Deny");
+  await app.waitUntil(() => !app.shows("label:Stop"), { timeout: 15000 });
+});
+
 withAgent("asks before a step that can't be undone, with the agent's own answers; Skip passes on it", async () => {
   const app = await setUp();
   await app.press("id:more");
