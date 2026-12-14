@@ -7,7 +7,7 @@
 //! ended, until this service deletes it ten minutes later.
 
 use crate::app::{lock, Paths, DRIVER};
-use crate::json::{dumps, parse_bytes, py_eq, Map, Value};
+use crate::json::{dumps, parse_bytes, same_value, Map, Value};
 use crate::labels::{describe, quiet, window_of};
 use crate::obj;
 use crate::util::{now, os_error};
@@ -281,7 +281,7 @@ impl State {
             if step_pid.truthy() {
                 if step_wid.truthy() {
                     wid = step_wid;
-                } else if !py_eq(&step_pid, &pid) {
+                } else if !same_value(&step_pid, &pid) {
                     wid = Value::Null;
                 }
                 pid = step_pid;

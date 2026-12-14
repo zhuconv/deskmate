@@ -3,7 +3,7 @@
 //! element names learned from the window snapshots an agent read. The same rules as the app's
 //! (src/labels.ts), with the regular expressions written out by hand.
 
-use crate::json::{parse_str, py_str, Map, Value};
+use crate::json::{parse_str, text_of, Map, Value};
 use crate::obj;
 use crate::util::{char_len, count, first_line, fmt_g, find_ci, is_space, is_word, join_ws, one_line, one_line_v, split_ws, strip, take_chars};
 use std::collections::HashMap;
@@ -159,7 +159,7 @@ fn empty_obj() -> Value {
     Value::Object(Map::new())
 }
 
-/// The part after the last `:` (`str(token).rsplit(":", 1)[-1]`).
+/// The part after the last `:`, or all of it when there is none.
 fn after_last_colon(s: &str) -> &str {
     match s.rfind(':') {
         Some(i) => &s[i + 1..],
@@ -167,7 +167,7 @@ fn after_last_colon(s: &str) -> &str {
     }
 }
 
-/// `args.get("text", args.get("value"))`.
+/// The `text` argument when it is there (even as null), else `value`.
 fn text_or_value(args: &Value) -> &Value {
     args.get_opt("text").unwrap_or_else(|| args.get("value"))
 }
@@ -187,7 +187,7 @@ pub fn describe(tool: &str, args: &Value) -> String {
     }
     if tool == "run_steps" {
         if let Value::Array(steps) = args.get("steps") {
-            let names: Vec<String> = steps.iter().filter(|s| s.is_object()).map(|s| py_str(s.get("tool"))).collect();
+            let names: Vec<String> = steps.iter().filter(|s| s.is_object()).map(|s| text_of(s.get("tool"))).collect();
             let shown = names.iter().take(6).cloned().collect::<Vec<_>>().join(", ");
             return format!("{}: {}{}", count(names.len(), "step"), shown, if names.len() > 6 { "…" } else { "" });
         }
@@ -195,8 +195,8 @@ pub fn describe(tool: &str, args: &Value) -> String {
     for key in ["keys", "key", "app", "bundle_id", "name", "menu_path", "direction", "url", "action"] {
         let v = args.get(key);
         let s = match v {
-            Value::Array(items) => Some(items.iter().map(py_str).collect::<Vec<_>>().join(" ")),
-            v if v.is_str_or_number() => Some(py_str(v)),
+            Value::Array(items) => Some(items.iter().map(text_of).collect::<Vec<_>>().join(" ")),
+            v if v.is_str_or_number() => Some(text_of(v)),
             _ => None,
         };
         if let Some(s) = s {
@@ -206,7 +206,7 @@ pub fn describe(tool: &str, args: &Value) -> String {
         }
     }
     if args.get("element_token").truthy() {
-        return format!("[{}]", after_last_colon(&py_str(args.get("element_token"))));
+        return format!("[{}]", after_last_colon(&text_of(args.get("element_token"))));
     }
     if let (Some(x), Some(y)) = (args.get("x").as_number(), args.get("y").as_number()) {
         return format!("({}, {})", fmt_g(x), fmt_g(y));
@@ -252,7 +252,7 @@ impl Names {
         };
         let rows: HashMap<i64, (String, String)> =
             tree_rows(&tree).into_iter().map(|(i, role, q, d)| (i, (role, if q.is_empty() { d } else { q }))).collect();
-        match self.snaps.iter_mut().find(|(k, _)| crate::json::py_eq(k, &snap)) {
+        match self.snaps.iter_mut().find(|(k, _)| crate::json::same_value(k, &snap)) {
             Some(slot) => slot.1 = rows,
             None => self.snaps.push((snap, rows)),
         }
@@ -262,7 +262,7 @@ impl Names {
     }
 
     pub fn of(&self, token: &Value) -> String {
-        let s = py_str(token);
+        let s = text_of(token);
         let (snap, idx) = match s.rfind(':') {
             Some(i) => (&s[..i], &s[i + 1..]),
             None => ("", &s[..]),
@@ -374,7 +374,7 @@ pub fn driver_label(tool: &Value, args: &Value, names: &Names) -> String {
     let tool_s = tool.as_str();
     let verb_s: String = match tool_s.and_then(verb) {
         Some(v) => v.to_string(),
-        None if tool.truthy() => py_str(tool),
+        None if tool.truthy() => text_of(tool),
         None => String::new(),
     };
     let target = if args.get("element_token").truthy() { names.of(args.get("element_token")) } else { String::new() };
@@ -409,19 +409,19 @@ pub fn driver_label(tool: &Value, args: &Value, names: &Names) -> String {
         return format!("{} {}", verb_s, target);
     }
     if let Value::Array(path) = args.get("path") {
-        return format!("{} {}", verb_s, path.iter().map(py_str).collect::<Vec<_>>().join(" › "));
+        return format!("{} {}", verb_s, path.iter().map(text_of).collect::<Vec<_>>().join(" › "));
     }
     let keys = args.get_opt("keys").unwrap_or_else(|| args.get("key"));
     if keys.truthy() {
         let k = match keys {
-            Value::Array(ks) => ks.iter().map(py_str).collect::<Vec<_>>().join("+"),
-            other => py_str(other),
+            Value::Array(ks) => ks.iter().map(text_of).collect::<Vec<_>>().join("+"),
+            other => text_of(other),
         };
         return format!("{} {}", verb_s, k);
     }
     for key in ["app", "name", "bundle_id", "url", "query", "direction", "action", "topic"] {
         let v = args.get(key);
-        if v.is_str_or_number() && !py_str(v).is_empty() {
+        if v.is_str_or_number() && !text_of(v).is_empty() {
             return format!("{} {}", verb_s, one_line_v(v, 60));
         }
     }
@@ -580,7 +580,7 @@ fn bold_heading(text: &str) -> Option<&str> {
     None
 }
 
-/// `re.split(r"\n\s*\n", text)`: the paragraphs.
+/// The paragraphs: the text split at each `\n\s*\n` (a blank line, whitespace allowed).
 fn paragraphs(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -805,7 +805,7 @@ pub fn unquote(v: &Value) -> Value {
 /// Words joined by single spaces, as the labels compare them.
 pub fn same_label(a: &Value, b: &Value) -> bool {
     fn norm(v: &Value) -> String {
-        let s = if v.truthy() { py_str(v) } else { String::new() };
+        let s = if v.truthy() { text_of(v) } else { String::new() };
         crate::util::casefold(&split_ws(&s).collect::<Vec<_>>().join(" "))
     }
     a.truthy() && norm(a) == norm(b)

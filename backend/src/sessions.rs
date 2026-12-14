@@ -10,7 +10,7 @@
 
 use crate::app::{lock, ActionLog, App, KEEP_ENDED, RECENT};
 use crate::daemon::feed_cursors;
-use crate::json::{parse_bytes, parse_str, py_str, Key, Map, Value, NULL};
+use crate::json::{parse_bytes, parse_str, text_of, Key, Map, Value, NULL};
 use crate::labels::{describe, driver_tool, quiet, same_label, window_of};
 use crate::obj;
 use crate::readers::{Kind, Transcript};
@@ -25,8 +25,8 @@ use std::time::{Duration, Instant};
 
 // ───────────────────────── files ─────────────────────────
 
-/// Entries of `dir` in the order the directory lists them, as glob's `*` sees them (names starting
-/// with a dot left out), optionally only directories (following links).
+/// Entries of `dir` in the order the directory lists them, names starting with a dot left out,
+/// optionally only directories (following links).
 pub fn list_dir(dir: &str, dirs_only: bool, matches: impl Fn(&str) -> bool) -> Vec<String> {
     let mut out = Vec::new();
     let rd = match std::fs::read_dir(dir) {
@@ -61,20 +61,20 @@ fn lexists(p: &str) -> bool {
     std::fs::symlink_metadata(p).is_ok()
 }
 
-/// `os.path.getmtime`.
+/// When `p` last changed (seconds), following links.
 pub fn mtime(p: &str) -> Option<f64> {
     use std::os::unix::fs::MetadataExt;
     let m = std::fs::metadata(p).ok()?;
     Some(m.mtime() as f64 + m.mtime_nsec() as f64 * 1e-9)
 }
 
-/// `json.load(open(path))`.
+/// The JSON in file `p`; None when it can't be read.
 pub fn read_json_file(p: &str) -> Option<Value> {
     let bytes = std::fs::read(p).ok()?;
     parse_str(std::str::from_utf8(&bytes).ok()?)
 }
 
-/// `json.loads(open(path).readline())`: the first line, as text mode reads it.
+/// The JSON on the first line of file `p` (up to the first `\n` or `\r`).
 fn first_line_json(p: &str) -> Option<Value> {
     let mut f = File::open(p).ok()?;
     let mut buf = Vec::new();
@@ -120,7 +120,7 @@ fn ps_started(pid_arg: &str) -> Option<f64> {
     mktime_lstart(strip(&out))
 }
 
-/// `os.kill(int(pid), 0)` says the process is there (or isn't ours to signal).
+/// Whether process `pid` is there, ours or another user's (signal 0 finds it).
 pub fn alive(pid: &Value) -> bool {
     let p = match to_int(pid) {
         Some(p) if p >= i32::MIN as i64 && p <= i32::MAX as i64 => p,
@@ -132,8 +132,8 @@ pub fn alive(pid: &Value) -> bool {
     std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
-/// `"%d" % v`: None when Python would raise.
-fn pct_d(v: &Value) -> Option<i64> {
+/// A number cut to a whole one; None for anything but a number or a bool.
+fn whole_number(v: &Value) -> Option<i64> {
     match v {
         Value::Int(i) => Some(*i),
         Value::Bool(b) => Some(*b as i64),
@@ -142,7 +142,7 @@ fn pct_d(v: &Value) -> Option<i64> {
     }
 }
 
-/// `v or 0` as a number.
+/// The number, or 0 when it isn't one or counts as not given.
 fn num_or_0(v: &Value) -> f64 {
     if v.truthy() {
         v.as_number().unwrap_or(0.0)
@@ -359,7 +359,7 @@ fn codex_rollout(app: &App, pid: &Value, cwd: &Value) -> Option<String> {
             return hit.clone();
         }
     }
-    let started = ps_started(&py_str(pid)).unwrap_or(0.0);
+    let started = ps_started(&text_of(pid)).unwrap_or(0.0);
     let mut best: Option<(String, f64)> = None;
     for day in 0..2 {
         let folder = match crate::util::day_folder(now() - day as f64 * 86400.0) {
@@ -379,7 +379,7 @@ fn codex_rollout(app: &App, pid: &Value, cwd: &Value) -> Option<String> {
                 Some(v) if v.is_object() => v.get("payload").clone(),
                 _ => continue,
             };
-            if cwd.truthy() && !crate::json::py_eq(meta.get("cwd"), cwd) {
+            if cwd.truthy() && !crate::json::same_value(meta.get("cwd"), cwd) {
                 continue;
             }
             let begun = iso_time(meta.get("timestamp")).unwrap_or(0.0);
@@ -482,9 +482,9 @@ fn color_of(session: &str) -> &'static str {
 
 fn label_of(app: &App, a: &Map) -> (String, &'static str) {
     let session_v = a.at("last").get("session");
-    let session = if session_v.truthy() { py_str(session_v) } else { String::new() };
+    let session = if session_v.truthy() { text_of(session_v) } else { String::new() };
     let color = color_of(&session);
-    let kind = if a.at("agent").truthy() { py_str(a.at("agent")) } else { "agent".to_string() };
+    let kind = if a.at("agent").truthy() { text_of(a.at("agent")) } else { "agent".to_string() };
     let name = agent_name(&kind).map(String::from).unwrap_or_else(|| kind.clone());
     if a.at("feed_only").truthy() {
         return (format!("deskmate-driver · {}", if session.is_empty() { "unnamed session" } else { &session }), color);
@@ -492,11 +492,11 @@ fn label_of(app: &App, a: &Map) -> (String, &'static str) {
     if kind == "claude" {
         if let Some(cs) = claude_session(app, a.at("agent_pid")) {
             if cs.get("name").truthy() {
-                return (format!("{} · {}", name, py_str(cs.get("name"))), color);
+                return (format!("{} · {}", name, text_of(cs.get("name"))), color);
             }
         }
         if a.at("title").truthy() {
-            return (format!("{} · {}", name, py_str(a.at("title"))), color);
+            return (format!("{} · {}", name, text_of(a.at("title"))), color);
         }
     }
     (name, color)
@@ -573,7 +573,7 @@ fn find_agents(app: &App, now: f64) -> Vec<Map> {
         if s.at("cwd").as_str() == Some(app.paths.app_agents_dir.as_str()) {
             continue;
         }
-        let tap = match pct_d(s.at("tap_pid")) {
+        let tap = match whole_number(s.at("tap_pid")) {
             Some(t) => t,
             None => continue,
         };
@@ -622,7 +622,7 @@ fn find_agents(app: &App, now: f64) -> Vec<Map> {
         if now - num_or_0(hit.at("time")) > RECENT {
             continue;
         }
-        let n = match pct_d(pid) {
+        let n = match whole_number(pid) {
             Some(n) => n,
             None => continue,
         };
@@ -679,7 +679,7 @@ fn find_agents(app: &App, now: f64) -> Vec<Map> {
         if !pid.truthy() {
             continue;
         }
-        let key = format!("feed-{}-{}", c.feed, py_str(&c.n));
+        let key = format!("feed-{}-{}", c.feed, text_of(&c.n));
         found.put(Key::Str(key.clone()), obj! {
             "id" => key, "agent" => "cua", "agent_pid" => Value::Null, "busy" => c.active, "feed_only" => true,
             "last" => obj! { "time" => c.active, "tool" => c.action.clone(), "session" => c.label.clone(), "pid" => pid, "window_id" => c.window_id.clone() },

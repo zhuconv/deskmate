@@ -4,7 +4,7 @@
 //! call human-origin, so no agent cursor is drawn for it and the feed never shows it.
 
 use crate::app::lock;
-use crate::json::{dumps, parse_bytes, py_eq, Key, Map, Value};
+use crate::json::{dumps, parse_bytes, same_value, Key, Map, Value};
 use crate::obj;
 use crate::util::{now, os_error, parse_int};
 use std::io::{BufRead, BufReader, Write};
@@ -25,7 +25,7 @@ pub fn daemon_pid(home: &str, ns: &str) -> Option<i64> {
     parse_int(std::str::from_utf8(&text).ok()?)
 }
 
-/// One request's failure, as Python's exception would read.
+/// Why one request failed, in words such as "[Errno 61] Connection refused".
 #[derive(Debug)]
 pub struct AskError(pub String);
 
@@ -201,7 +201,7 @@ impl Cursor {
 const FEED_QUIET: [&str; 2] = ["idle", "observe"];
 
 /// A few words about an action the feed reported: how it was delivered and what it aimed at.
-/// None when Python would fail to look the values up (a list or an object).
+/// None when either is a list or an object.
 fn feed_what(ev: &Value) -> Option<String> {
     let delivery = ev.get("delivery");
     let target = ev.get("target");
@@ -296,8 +296,8 @@ impl CursorFeed {
         Ok(3.0)
     }
 
-    /// One feed event. Events Python would fail on (a missing field, a wrong type) change nothing
-    /// past the point where Python would have stopped.
+    /// One feed event, taken field by field: a field that is missing or of the wrong type ends it
+    /// there, and what it changed before stays.
     pub fn event(&self, ev: &Value) {
         let at = match ev.get("at_ms") {
             a if a.truthy() => match a.as_number() {
@@ -342,7 +342,7 @@ impl CursorFeed {
                 }
             }
             Some("click") => {
-                // (server.py drops a click without both coordinates before marking the cursor active)
+                // A click without both coordinates doesn't mark the cursor active.
                 if ev.get_opt("x").is_some() && ev.get_opt("y").is_some() {
                     c.active = at;
                 }
@@ -392,7 +392,7 @@ pub fn feed_cursor_for(feeds: &[std::sync::Arc<CursorFeed>], sel: &Map, window_i
             return Some(c.clone());
         }
     }
-    tracked.into_iter().find(|c| py_eq(&c.window_id, window_id) && !c.ended_truthy())
+    tracked.into_iter().find(|c| same_value(&c.window_id, window_id) && !c.ended_truthy())
 }
 
 #[cfg(test)]

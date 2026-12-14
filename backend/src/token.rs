@@ -1,5 +1,5 @@
 //! The random token every URL starts with, kept in ~/Library/Caches/deskmate/token (readable by this
-//! user only, as server.py made it): read if it looks like a token, else made anew.
+//! user only): read if it looks like a token, else made anew.
 
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
@@ -9,8 +9,8 @@ fn looks_right(t: &str) -> bool {
     t.len() >= 16 && t.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
-/// `secrets.token_urlsafe(18)`: 18 random bytes as unpadded URL-safe base64 (24 characters).
-fn token_urlsafe() -> std::io::Result<String> {
+/// 18 random bytes as unpadded URL-safe base64 (24 characters).
+fn random_token() -> std::io::Result<String> {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut raw = [0u8; 18];
     std::fs::File::open("/dev/urandom")?.read_exact(&mut raw)?;
@@ -36,7 +36,7 @@ pub fn read_token(cache: &str) -> std::io::Result<String> {
             }
         }
     }
-    let t = token_urlsafe()?;
+    let t = random_token()?;
     let mut f = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?;
     f.write_all(t.as_bytes())?;
     Ok(t)

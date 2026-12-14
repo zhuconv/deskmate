@@ -1,7 +1,7 @@
 //! A Deskmate Driver MCP connection of the backend's own (`deskmate-driver mcp` on stdio). It never
 //! names a session. Used for reads (list_windows) and Watch's bring_to_front.
 
-use crate::json::{dumps, parse_bytes, py_eq, py_str, type_name, Map, Value};
+use crate::json::{dumps, parse_bytes, same_value, text_of, type_name, Map, Value};
 use crate::obj;
 use crate::util::os_error;
 use std::fs::File;
@@ -20,7 +20,7 @@ pub struct Proc {
 
 pub type Starter = Box<dyn Fn() -> Result<Proc, String> + Send + Sync>;
 
-/// Starts `<program> mcp`, its errors told as Python's subprocess tells them.
+/// Starts `<program> mcp`; a failure reads as "[Errno 2] No such file or directory: '<program>'".
 pub fn spawn_starter(program: String) -> Starter {
     Box::new(move || {
         let mut child = Command::new(&program)
@@ -107,7 +107,7 @@ impl Conn {
             if !msg.is_object() {
                 return Err(format!("'{}' object has no attribute 'get'", type_name(&msg)));
             }
-            if py_eq(msg.get("id"), &Value::Int(rid)) {
+            if same_value(msg.get("id"), &Value::Int(rid)) {
                 return Ok(msg);
             }
         }
@@ -179,7 +179,7 @@ impl Driver {
                         };
                         let message = msg.get("error").get("message");
                         let why = if message.truthy() {
-                            py_str(message)
+                            text_of(message)
                         } else if !text.is_empty() {
                             text
                         } else {

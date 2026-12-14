@@ -59,7 +59,7 @@ fn windows_answer() -> fake::Answer {
                     "bounds" => obj! { "x" => 0.0, "y" => 0.0, "width" => 300.0, "height" => 300.0 }, "is_on_screen" => false }),
             ];
             let want = args.get("pid");
-            let ws: Vec<Value> = all.into_iter().filter(|w| want.is_null() || crate::json::py_eq(w.get("pid"), want)).collect();
+            let ws: Vec<Value> = all.into_iter().filter(|w| want.is_null() || crate::json::same_value(w.get("pid"), want)).collect();
             Value::Object(obj! { "structuredContent" => obj! { "windows" => ws } })
         }
         "bring_to_front" if args.get("window_id") == &Value::Int(78) => {
@@ -384,7 +384,7 @@ fn sample_home(name: &str) -> (String, u32) {
 }
 
 #[test]
-fn state_lists_agents_like_the_python() {
+fn state_lists_agents() {
     let (home, me) = sample_home("state");
     let (app, _) = app_in(&home, 1, false);
     let s = crate::api::state_payload(&app, None);
@@ -629,7 +629,7 @@ fn windows_through_http() {
 }
 
 #[test]
-fn http_checks_like_the_python() {
+fn http_checks() {
     let home = scratch("checks");
     let (_, _, port) = started(&home);
     let tok = "/testtoken-0123456789";

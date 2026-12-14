@@ -1,11 +1,11 @@
-//! The HTTP side: 127.0.0.1 only, one request per connection (HTTP/1.0, as Python's
-//! BaseHTTPRequestHandler answers), every path under the random token. Only this Mac's own pages can
-//! reach it by name (the Host check stops DNS rebinding), and a POST must carry a JSON body, which a
-//! page on another site can't send here without a CORS preflight this service never answers.
+//! The HTTP side: 127.0.0.1 only, one request per connection (answered as HTTP/1.0), every path
+//! under the random token. Only this Mac's own pages can reach it by name (the Host check stops DNS
+//! rebinding), and a POST must carry a JSON body, which a page on another site can't send here
+//! without a CORS preflight this service never answers.
 
 use crate::api;
 use crate::app::App;
-use crate::json::{dumps, dumps_ascii, parse_bytes, repr_str, type_name, Map, Value};
+use crate::json::{dumps, dumps_ascii, parse_bytes, quote, type_name, Map, Value};
 use crate::obj;
 use crate::util::{is_space, parse_float, parse_int, split_ws, take_chars};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -32,7 +32,7 @@ fn json_ascii(m: Map) -> Response {
     Response { code: 200, ctype: JSON, body: dumps_ascii(&Value::Object(m)).into_bytes() }
 }
 
-/// What Python sends for an exception inside a handler: 500 and the exception's text.
+/// A handler that failed: 500, with why in the body.
 fn failed(why: &str) -> Response {
     Response { code: 500, ctype: JSON, body: dumps_ascii(&Value::Object(obj! { "error" => why })).into_bytes() }
 }
@@ -182,7 +182,7 @@ struct Request {
 }
 
 impl Request {
-    /// `self.headers.get(name)`: the first one, case-insensitively.
+    /// A header's value: the first of that name, case-insensitively.
     fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
@@ -292,9 +292,9 @@ fn host_ok(app: &App, req: &Request) -> bool {
     host == format!("127.0.0.1:{}", app.port) || host == format!("localhost:{}", app.port)
 }
 
-/// `int(text)`'s complaint.
+/// The error text for a value that isn't an integer.
 fn int_error(s: &str) -> String {
-    format!("invalid literal for int() with base 10: {}", take_chars(&repr_str(s), 200))
+    format!("invalid literal for int() with base 10: {}", take_chars(&quote(s), 200))
 }
 
 fn get(app: &App, req: &Request) -> Response {
@@ -371,7 +371,7 @@ fn post(app: &App, req: &Request, reader: &mut BufReader<&TcpStream>) -> Option<
         None | Some("") => 0,
         Some(v) => match parse_int(v) {
             Some(n) => n.max(0),
-            None => return None, // Python's handler fails here and closes the connection
+            None => return None, // no answer: the connection closes
         },
     };
     if length > 65536 {
@@ -414,7 +414,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn urls_like_python() {
+    fn splits_urls() {
         assert_eq!(split_target("/tok/api/state?agent=a%20b#x"), ("/tok/api/state".into(), "agent=a%20b".into()));
         assert_eq!(split_target("http://127.0.0.1:1/tok/api/held"), ("/tok/api/held".into(), "".into()));
         assert_eq!(split_target("/tok/api/state;p=1?x=1"), ("/tok/api/state".into(), "x=1".into()));

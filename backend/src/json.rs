@@ -1,9 +1,8 @@
-//! JSON the way Python's `json` module reads and writes it, since every log this service reads was
-//! written by other programs and every answer it gives was shaped by `json.dumps` before:
-//! objects keep their keys in order (a repeated key keeps its first place and its last value),
-//! integers and floats stay apart, NaN and Infinity are accepted, strings reject raw control
-//! characters, and output uses `json.dumps`'s separators, escapes and float repr.
-//! A lone UTF-16 surrogate escape becomes U+FFFD (Python keeps it, then fails to encode the answer).
+//! JSON as this service reads and writes it: objects keep their keys in order (a repeated key keeps
+//! its first place and its last value), integers and floats stay apart, NaN and Infinity are
+//! accepted, and strings reject raw control characters. Output puts ", " between items and ": "
+//! after keys, and writes each float in the shortest digits that read back the same. A lone UTF-16
+//! surrogate escape reads as U+FFFD.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -35,7 +34,7 @@ impl Map {
     pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
         self.0.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v)
     }
-    /// Python's `d[key] = value`: an existing key keeps its place.
+    /// Sets `key`; an existing key keeps its place.
     pub fn insert(&mut self, key: impl Into<String>, value: impl Into<Value>) {
         let key = key.into();
         let value = value.into();
@@ -53,21 +52,21 @@ impl Map {
     pub fn iter(&self) -> impl Iterator<Item = (&String, &Value)> {
         self.0.iter().map(|(k, v)| (k, v))
     }
-    /// `d.get(key)`: null when missing.
+    /// The value at `key`; null when missing.
     pub fn at(&self, key: &str) -> &Value {
         self.get(key).unwrap_or(&NULL)
     }
 }
 
 impl Value {
-    /// `d.get(key)` for a dict; null when missing or when this isn't an object.
+    /// The value at `key` of an object; null when missing or when this isn't an object.
     pub fn get(&self, key: &str) -> &Value {
         match self {
             Value::Object(m) => m.at(key),
             _ => &NULL,
         }
     }
-    /// The value when the key is present (even as null): `d.get(key, default)`.
+    /// The value at `key` when the key is there (even as null).
     pub fn get_opt(&self, key: &str) -> Option<&Value> {
         match self {
             Value::Object(m) => m.get(key),
@@ -99,7 +98,7 @@ impl Value {
     pub fn is_object(&self) -> bool {
         matches!(self, Value::Object(_))
     }
-    /// Python truthiness.
+    /// Whether the value counts as given: not null, false, 0, an empty text, list or object.
     pub fn truthy(&self) -> bool {
         match self {
             Value::Null => false,
@@ -111,7 +110,7 @@ impl Value {
             Value::Object(m) => !m.is_empty(),
         }
     }
-    /// `a or b`.
+    /// This value when it counts as given (see truthy), else `other`.
     pub fn or<'a>(&'a self, other: &'a Value) -> &'a Value {
         if self.truthy() {
             self
@@ -119,7 +118,7 @@ impl Value {
             other
         }
     }
-    /// `isinstance(v, int)`: bools count, as in Python.
+    /// An integer; a bool counts as 0 or 1.
     pub fn as_int(&self) -> Option<i64> {
         match self {
             Value::Int(i) => Some(*i),
@@ -127,7 +126,7 @@ impl Value {
             _ => None,
         }
     }
-    /// `isinstance(v, (int, float))`, bools included.
+    /// A number; a bool counts as 0 or 1.
     pub fn as_number(&self) -> Option<f64> {
         match self {
             Value::Int(i) => Some(*i as f64),
@@ -136,7 +135,7 @@ impl Value {
             _ => None,
         }
     }
-    /// `isinstance(v, (str, int, float))`.
+    /// A text or a number (a bool counts as one).
     pub fn is_str_or_number(&self) -> bool {
         matches!(self, Value::Str(_) | Value::Int(_) | Value::Float(_) | Value::Bool(_))
     }
@@ -214,14 +213,14 @@ macro_rules! obj {
 
 // ───────────────────────── reading ─────────────────────────
 
-/// `json.loads(some_bytes)`: a UTF-8 BOM is dropped, invalid UTF-8 anywhere fails.
+/// JSON from bytes: a UTF-8 BOM is dropped, invalid UTF-8 anywhere fails.
 pub fn parse_bytes(b: &[u8]) -> Option<Value> {
     let b = b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(b);
     let s = std::str::from_utf8(b).ok()?;
     parse_text(s)
 }
 
-/// `json.loads(some_str)`: a leading BOM fails.
+/// JSON from text: a leading BOM fails.
 pub fn parse_str(s: &str) -> Option<Value> {
     if s.starts_with('\u{feff}') {
         return None;
@@ -246,7 +245,7 @@ struct Parser<'a> {
     depth: usize,
 }
 
-const MAX_DEPTH: usize = 1000; // Python's recursion limit stops deeper nesting
+const MAX_DEPTH: usize = 1000; // deeper nesting doesn't parse
 
 impl<'a> Parser<'a> {
     fn ws(&mut self) {
@@ -339,7 +338,7 @@ impl<'a> Parser<'a> {
         } else {
             match text.parse::<i64>() {
                 Ok(n) => Some(Value::Int(n)),
-                Err(_) => text.parse::<f64>().ok().map(Value::Float), // beyond i64: Python keeps a big int
+                Err(_) => text.parse::<f64>().ok().map(Value::Float), // beyond i64: a float
             }
         }
     }
@@ -460,7 +459,7 @@ impl<'a> Parser<'a> {
             self.i += 1;
             self.ws();
             let v = self.value()?;
-            // A repeated key keeps its first place, with the last value (dict(pairs)).
+            // A repeated key keeps its first place, with the last value.
             let at = match &index {
                 Some(ix) => ix.get(&key).copied(),
                 None => entries.iter().position(|(k, _)| *k == key),
@@ -496,14 +495,14 @@ impl<'a> Parser<'a> {
 
 // ───────────────────────── writing ─────────────────────────
 
-/// `json.dumps(v, ensure_ascii=False)`.
+/// The value as JSON text, characters beyond ASCII as they are.
 pub fn dumps(v: &Value) -> String {
     let mut out = String::new();
     write(&mut out, v, false);
     out
 }
 
-/// `json.dumps(v)`: non-ASCII escaped.
+/// The value as JSON text, characters beyond ASCII escaped (`\u00e9`).
 pub fn dumps_ascii(v: &Value) -> String {
     let mut out = String::new();
     write(&mut out, v, true);
@@ -524,7 +523,7 @@ pub fn write(out: &mut String, v: &Value, ascii: bool) {
             } else if f.is_infinite() {
                 out.push_str(if *f > 0.0 { "Infinity" } else { "-Infinity" });
             } else {
-                out.push_str(&float_repr(*f));
+                out.push_str(&float_digits(*f));
             }
         }
         Value::Str(s) => write_str(out, s, ascii),
@@ -579,9 +578,9 @@ fn write_str(out: &mut String, s: &str, ascii: bool) {
     out.push('"');
 }
 
-/// Python's `repr(float)` for a finite float: the shortest digits that read back the same, in
-/// fixed notation from 1e-4 up to 1e16 and as `1e+16` / `1e-05` beyond.
-pub fn float_repr(f: f64) -> String {
+/// A finite float in the shortest digits that read back the same: fixed notation from 1e-4 up to
+/// 1e16 (a whole number as `1.0`), and `1e+16` / `1e-05` beyond.
+pub fn float_digits(f: f64) -> String {
     let s = format!("{:?}", f);
     match s.find('e') {
         None => s,
@@ -596,17 +595,18 @@ pub fn float_repr(f: f64) -> String {
     }
 }
 
-// ───────────────────────── Python's view of values ─────────────────────────
+// ───────────────────────── values compared, and as text ─────────────────────────
 
-/// `a == b` in Python: numbers compare by value across int, float and bool.
-pub fn py_eq(a: &Value, b: &Value) -> bool {
+/// Whether two values are the same: numbers by value across ints, floats and bools (1, 1.0 and
+/// true are), texts exactly, lists and objects item by item.
+pub fn same_value(a: &Value, b: &Value) -> bool {
     use Value::*;
     match (a, b) {
         (Null, Null) => true,
         (Str(x), Str(y)) => x == y,
-        (Array(x), Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| py_eq(p, q)),
+        (Array(x), Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_value(p, q)),
         (Object(x), Object(y)) => {
-            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).map_or(false, |w| py_eq(v, w)))
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).map_or(false, |w| same_value(v, w)))
         }
         (Int(_) | Bool(_), Int(_) | Bool(_)) => a.as_int() == b.as_int(),
         (Int(_) | Bool(_) | Float(_), Int(_) | Bool(_) | Float(_)) => {
@@ -624,43 +624,47 @@ pub fn py_eq(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// `str(v)`.
-pub fn py_str(v: &Value) -> String {
+/// A value as text: a text as it is; null, true and false as None, True and False; an integer in
+/// digits, a float in its shortest digits with its point (2.0, nan, inf); a list or object as
+/// `quoted` writes it.
+pub fn text_of(v: &Value) -> String {
     match v {
         Value::Str(s) => s.clone(),
         Value::Null => "None".into(),
         Value::Bool(true) => "True".into(),
         Value::Bool(false) => "False".into(),
         Value::Int(i) => i.to_string(),
-        Value::Float(f) => float_str(*f),
-        _ => py_repr(v),
+        Value::Float(f) => float_text(*f),
+        _ => quoted(v),
     }
 }
 
-fn float_str(f: f64) -> String {
+fn float_text(f: f64) -> String {
     if f.is_nan() {
         "nan".into()
     } else if f.is_infinite() {
         if f > 0.0 { "inf".into() } else { "-inf".into() }
     } else {
-        float_repr(f)
+        float_digits(f)
     }
 }
 
-/// `repr(v)`.
-pub fn py_repr(v: &Value) -> String {
+/// A value written out with its texts in quotes (see quote): ['a', 1.5, None], {'on': True}.
+pub fn quoted(v: &Value) -> String {
     match v {
-        Value::Str(s) => repr_str(s),
-        Value::Array(a) => format!("[{}]", a.iter().map(py_repr).collect::<Vec<_>>().join(", ")),
+        Value::Str(s) => quote(s),
+        Value::Array(a) => format!("[{}]", a.iter().map(quoted).collect::<Vec<_>>().join(", ")),
         Value::Object(m) => format!(
             "{{{}}}",
-            m.iter().map(|(k, x)| format!("{}: {}", repr_str(k), py_repr(x))).collect::<Vec<_>>().join(", ")
+            m.iter().map(|(k, x)| format!("{}: {}", quote(k), quoted(x))).collect::<Vec<_>>().join(", ")
         ),
-        other => py_str(other),
+        other => text_of(other),
     }
 }
 
-pub fn repr_str(s: &str) -> String {
+/// A text in single quotes (double ones when it holds a single quote but no double), with its
+/// backslashes, tabs, newlines, returns, its own quote and characters that don't print escaped.
+pub fn quote(s: &str) -> String {
     let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
     let mut out = String::with_capacity(s.len() + 2);
     out.push(quote);
@@ -691,8 +695,8 @@ pub fn repr_str(s: &str) -> String {
     out
 }
 
-/// `str.isprintable()` for one character, without Unicode's tables: controls, separators and the
-/// common format characters are not printable.
+/// Whether a character prints as itself, without Unicode's tables: controls, separators and the
+/// common format characters don't.
 fn printable(c: char) -> bool {
     let n = c as u32;
     !(n < 0x20
@@ -707,7 +711,7 @@ fn printable(c: char) -> bool {
         || (0xe000..=0xf8ff).contains(&n))
 }
 
-/// `type(v).__name__`.
+/// A value's type as the error texts name it.
 pub fn type_name(v: &Value) -> &'static str {
     match v {
         Value::Null => "NoneType",
@@ -720,7 +724,7 @@ pub fn type_name(v: &Value) -> &'static str {
     }
 }
 
-/// A Python value usable as a dict key: 1, 1.0 and True are the same key.
+/// A value as a map key: 1, 1.0 and true are the same key, as they are the same value.
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 pub enum Key {
     None,
@@ -739,7 +743,7 @@ impl Key {
             Value::Float(f) if f.fract() == 0.0 && f.abs() < 9.2e18 => Key::Int(*f as i64),
             Value::Float(f) => Key::Float(f.to_bits()),
             Value::Str(s) => Key::Str(s.clone()),
-            other => Key::Other(py_repr(other)),
+            other => Key::Other(quoted(other)),
         }
     }
 }
@@ -749,7 +753,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_like_python() {
+    fn reads() {
         let v = parse_bytes(br#"{"b": 1, "a": 2.0, "b": 3, "s": "x\u00e9\ud83d\ude00", "n": null, "t": [true, false, NaN, -Infinity, 1e2, -0]}"#).unwrap();
         let m = v.as_object().unwrap();
         assert_eq!(m.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["b", "a", "s", "n", "t"]);
@@ -758,7 +762,7 @@ mod tests {
         assert_eq!(v.get("s").as_str(), Some("xé😀"));
         assert_eq!(v.get("t").as_array().unwrap()[4], Value::Float(100.0));
         assert_eq!(v.get("t").as_array().unwrap()[5], Value::Int(0));
-        // A lone surrogate becomes U+FFFD; Python's strictness elsewhere is kept.
+        // A lone surrogate becomes U+FFFD; anything else malformed doesn't parse.
         assert_eq!(parse_bytes(br#""a\ud83dz""#), Some(Value::Str("a\u{fffd}z".into())));
         for bad in [&b"{\"a\":1,}"[..], b"[1,]", b"01", b"1.", b"\"a\tb\"", b"{'a':1}", b"[1] x", b"\"\xff\"", b""] {
             assert_eq!(parse_bytes(bad), None, "{:?}", String::from_utf8_lossy(bad));
@@ -768,23 +772,23 @@ mod tests {
     }
 
     #[test]
-    fn writes_like_python() {
+    fn writes() {
         let m = obj! { "a" => 1i64, "b" => 1765681234.5, "c" => "é\n\u{1}\"", "d" => Value::Null, "e" => vec![Value::Float(1e16), Value::Float(1e-5), Value::Float(0.1)] };
         assert_eq!(dumps(&Value::Object(m.clone())),
             r#"{"a": 1, "b": 1765681234.5, "c": "é\n\u0001\"", "d": null, "e": [1e+16, 1e-05, 0.1]}"#);
         assert_eq!(dumps_ascii(&Value::Str("\u{e9}\u{1f600}".into())), r#""\u00e9\ud83d\ude00""#);
-        assert_eq!(float_repr(1.0), "1.0");
-        assert_eq!(float_repr(-0.0), "-0.0");
-        assert_eq!(float_repr(1.5e300), "1.5e+300");
+        assert_eq!(float_digits(1.0), "1.0");
+        assert_eq!(float_digits(-0.0), "-0.0");
+        assert_eq!(float_digits(1.5e300), "1.5e+300");
     }
 
     #[test]
-    fn python_views() {
-        assert!(py_eq(&Value::Int(1), &Value::Float(1.0)));
-        assert!(py_eq(&Value::Bool(true), &Value::Int(1)));
-        assert!(!py_eq(&Value::Str("1".into()), &Value::Int(1)));
-        assert_eq!(py_str(&Value::Float(2.0)), "2.0");
-        assert_eq!(py_repr(&parse_str(r#"{"a": [1, "it's", null, true]}"#).unwrap()), r#"{'a': [1, "it's", None, True]}"#);
+    fn compares_and_writes_out_values() {
+        assert!(same_value(&Value::Int(1), &Value::Float(1.0)));
+        assert!(same_value(&Value::Bool(true), &Value::Int(1)));
+        assert!(!same_value(&Value::Str("1".into()), &Value::Int(1)));
+        assert_eq!(text_of(&Value::Float(2.0)), "2.0");
+        assert_eq!(quoted(&parse_str(r#"{"a": [1, "it's", null, true]}"#).unwrap()), r#"{'a': [1, "it's", None, True]}"#);
         assert_eq!(Key::of(&Value::Float(5.0)), Key::of(&Value::Int(5)));
     }
 }

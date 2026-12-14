@@ -32,7 +32,7 @@ use app::{App, Config, DRIVER, FEED_NAMESPACES};
 use std::net::TcpListener;
 use std::sync::Arc;
 
-/// `os.path.expanduser("~")`.
+/// The home folder: $HOME, else the user's entry in the password database; no trailing slash.
 fn home() -> String {
     let h = std::env::var("HOME").ok().unwrap_or_else(|| unsafe {
         let pw = libc::getpwuid(libc::getuid());

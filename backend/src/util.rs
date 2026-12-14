@@ -2,7 +2,7 @@
 //! a text in one line, cutting by character, number formats, integers and floats from text, the
 //! timestamps in the agents' logs, and when a process started.
 
-use crate::json::{py_str, Value};
+use crate::json::{text_of, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Whitespace: Unicode's, and the ASCII separators U+001C to U+001F.
@@ -69,7 +69,7 @@ pub fn one_line(s: &str, n: usize) -> String {
 /// `one_line` of any value as text; nothing for a null, false, zero or empty one.
 pub fn one_line_v(v: &Value, n: usize) -> String {
     if v.truthy() {
-        one_line(&py_str(v), n)
+        one_line(&text_of(v), n)
     } else {
         String::new()
     }

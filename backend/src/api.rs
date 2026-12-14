@@ -2,7 +2,7 @@
 
 use crate::app::{lock, App, APP_QUIET, CHAT_WAIT, FIRST_ITEMS, IDLE_EXIT};
 use crate::daemon::feed_cursor_for;
-use crate::json::{py_eq, py_repr, py_str, Key, Map, Value};
+use crate::json::{quoted, same_value, text_of, Key, Map, Value};
 use crate::obj;
 use crate::sessions::{conversation, pick, run};
 use crate::util::{char_len, clock, first_line, fmt_1f, now, strip, take_chars};
@@ -12,7 +12,7 @@ fn bad_request() -> Map {
     obj! { "ok" => false, "error" => "bad request" }
 }
 
-/// A true int, not a bool (Python's `isinstance(x, int) and not isinstance(x, bool)`).
+/// An integer, not a bool.
 fn strict_int(v: &Value) -> Option<i64> {
     match v {
         Value::Int(i) => Some(*i),
@@ -51,7 +51,7 @@ fn main_window(app: &App, pid: &Value) -> Value {
     let windows = sc.as_ref().map(|s| s.get("windows").clone()).unwrap_or(Value::Null);
     if let Value::Array(ws) = &windows {
         for w in ws {
-            let layer0 = w.get_opt("layer").map_or(true, |l| py_eq(l, &Value::Int(0)));
+            let layer0 = w.get_opt("layer").map_or(true, |l| same_value(l, &Value::Int(0)));
             let shown = w.get_opt("is_on_screen").map_or(true, |s| s.truthy());
             let a = area(w);
             if layer0 && shown && a > 2500.0 && best.map_or(true, |(_, b)| a > b) {
@@ -115,7 +115,7 @@ pub fn state_payload(app: &App, want: Option<&str>) -> Map {
                     .map(|l| l.held())
                     .unwrap_or_default()
                     .into_iter()
-                    .find(|h| py_eq(h.at("pid"), &pid) && py_eq(h.at("window_id"), &wid))
+                    .find(|h| same_value(h.at("pid"), &pid) && same_value(h.at("window_id"), &wid))
                     .map_or(Value::Null, Value::Object);
                 control = Value::Object(obj! { "ns" => ns, "pid" => pid, "window_id" => wid, "held" => held, "error" => Value::Null });
             }
@@ -163,7 +163,7 @@ fn live_sig(live: &Option<Map>) -> String {
             let since = l.at("since");
             let since = if since.truthy() { since.as_number().unwrap_or(0.0) } else { 0.0 };
             let label = l.at("label");
-            format!("{}|{}|{}", py_str(l.at("phase")), fmt_1f(since), if label.truthy() { py_str(label) } else { String::new() })
+            format!("{}|{}|{}", text_of(l.at("phase")), fmt_1f(since), if label.truthy() { text_of(label) } else { String::new() })
         }
     }
 }
@@ -186,7 +186,7 @@ pub fn chat_payload(app: &App, want: Option<&str>, since: i64) -> Chat {
     conversation(app, &sel, |items, note, live| {
         let total = items.len() as i64;
         let start = if since == 0 { since.max(total - FIRST_ITEMS as i64) } else { since.min(total) };
-        // items[start:], with Python's reading of a negative start
+        // the items from `start` on, a negative start counting back from the end
         let from = if start < 0 { (total + start).max(0) } else { start } as usize;
         let shown: Vec<Value> = items[from.min(items.len())..].iter().cloned().map(Value::Object).collect();
         let sig = live_sig(&live);
@@ -234,7 +234,7 @@ pub fn window_info(app: &App, pid: &Value, wid: &Value) -> (Option<Map>, Option<
     }
     if let Some(Value::Array(ws)) = res.as_ref().map(|r| r.get("windows")) {
         for w in ws {
-            if py_eq(w.get("window_id"), wid) {
+            if same_value(w.get("window_id"), wid) {
                 return (
                     Some(obj! {
                         "pid" => pid, "window_id" => wid, "app" => w.get("app_name").or(&Value::Str(String::new())),
@@ -293,7 +293,7 @@ pub fn bring_forward(app: &App, body: &Value) -> Map {
         // The driver's reason is for its own callers; the person gets what they can do.
         println!("deskmate: {} bring-forward {}/{}: {}", clock(), p, w, take_chars(first_line(strip(&err)), 300));
         let name = match info.at("app") {
-            a if a.truthy() => py_str(a),
+            a if a.truthy() => text_of(a),
             _ => "The app".to_string(),
         };
         let why = if info.at("on_screen").truthy() {
@@ -311,7 +311,7 @@ pub fn bring_forward(app: &App, body: &Value) -> Map {
 
 // ───────────────────────── the person's hold on a window ─────────────────────────
 
-/// Python's message for a request that failed on the daemon's socket.
+/// Why a request on the daemon's socket failed, in words.
 pub struct Failed(pub String);
 
 /// The person took over, let the agent go on, or handed back a window. Without `ns`, on every
@@ -387,7 +387,8 @@ pub fn release_app_holds_when_quiet(app: &App) {
     }
 }
 
-/// Python's `max(0, min(30, seconds))`, which keeps the number's own type.
+/// `seconds` kept between 0 and 30: a number in between stays as it came (an integer or a float),
+/// 30 or more becomes 30, and 0, less or no number becomes 0.
 fn clamp_seconds(s: &Value) -> Value {
     let x = s.as_number().unwrap_or(0.0);
     let m = if x < 30.0 { s.clone() } else { Value::Int(30) };
@@ -448,7 +449,7 @@ pub fn return_window(app: &App, body: &Value) -> Map {
         }
     }
     let list = Value::Array(returned.clone());
-    println!("deskmate: {} return-window {}/{}{} -> {}", clock(), p, w, if only_if_moved { " only_if_moved" } else { "" }, py_repr(&list));
+    println!("deskmate: {} return-window {}/{}{} -> {}", clock(), p, w, if only_if_moved { " only_if_moved" } else { "" }, quoted(&list));
     obj! { "ok" => true, "returned" => returned }
 }
 
@@ -485,7 +486,7 @@ pub fn agent_done(app: &App, body: &Value) -> Map {
     }
     let said: Vec<String> = returned
         .iter()
-        .map(|x| format!("({}, {}, {})", py_repr(x.at("pid")), py_repr(x.at("window_id")), py_repr(x.at("returned"))))
+        .map(|x| format!("({}, {}, {})", quoted(x.at("pid")), quoted(x.at("window_id")), quoted(x.at("returned"))))
         .collect();
     println!("deskmate: {} agent-done {} -> [{}]", clock(), tag, said.join(", "));
     obj! { "ok" => true, "returned" => returned.into_iter().map(Value::Object).collect::<Vec<_>>() }

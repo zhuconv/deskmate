@@ -7,7 +7,7 @@
 //! comes as an "_update" item naming its step, and the step's own item changes too, for a page that
 //! loads later.
 
-use crate::json::{parse_bytes, parse_str, py_str, Map, Value, NULL};
+use crate::json::{parse_bytes, parse_str, text_of, Map, Value, NULL};
 use crate::labels::{
     agy_verb, between, clean_user, driver_outcome, exec_label, short_path, step_item, stopped, texts_of, thought_title,
     unquote, Names,
@@ -27,12 +27,12 @@ pub enum Kind {
     Agy,
 }
 
-/// Python's `if t:` for a time.
+/// Whether a time is there: given, and not 0.
 fn set(t: Option<f64>) -> bool {
     matches!(t, Some(x) if x != 0.0)
 }
 
-/// `int((later - earlier) * 1000)`.
+/// The milliseconds from `earlier` to `later`, the fraction dropped.
 fn ms_between(earlier: f64, later: f64) -> i64 {
     ((later - earlier) * 1000.0) as i64
 }
@@ -245,7 +245,7 @@ impl Reader {
                             self.thought(sink, words, t, None);
                         } else if ty == Some("tool_use") && b.get("name").as_str() != Some("ToolSearch") {
                             let item = step_item(b.get("name"), b.get("input"), t, &self.names, &self.home);
-                            self.begin(sink, py_str(b.get("id")), item);
+                            self.begin(sink, text_of(b.get("id")), item);
                         }
                     }
                 }
@@ -255,7 +255,7 @@ impl Reader {
     }
 
     fn claude_result(&mut self, sink: &mut Sink, b: &Value, t: Option<f64>) {
-        let key = py_str(b.get("tool_use_id"));
+        let key = text_of(b.get("tool_use_id"));
         let at = match self.call_index(&key) {
             Some(i) => i,
             None => return,
@@ -273,7 +273,7 @@ impl Reader {
         } else {
             ("done", String::new())
         };
-        let id = py_str(sink.items[at].at("id"));
+        let id = text_of(sink.items[at].at("id"));
         self.end(sink, &id, status, &detail, t, None);
     }
 
@@ -384,10 +384,10 @@ impl Reader {
                     step_item(&Value::Str(name), &args, t, &self.names, &self.home)
                 };
                 let key = p.get("call_id").or(p.get("id"));
-                self.begin(sink, py_str(key), item);
+                self.begin(sink, text_of(key), item);
             }
             ("response_item", "function_call_output") | ("response_item", "custom_tool_call_output") => {
-                let key = py_str(p.get("call_id"));
+                let key = text_of(p.get("call_id"));
                 let at = self.call_index(&key);
                 self.asked = t; // the model is asked again with this result
                 let at = match at {
@@ -432,7 +432,7 @@ impl Reader {
             if let Some(at) = self.open_thought.take() {
                 let began = match sink.items[at].at("time").as_number() {
                     Some(b) => b,
-                    None => return, // Python compares a time with None and gives up on the entry
+                    None => return, // a thought with no time to measure from: the entry goes no further
                 };
                 if t.unwrap() >= began {
                     let ms = ms_between(began, t.unwrap());
@@ -525,16 +525,16 @@ impl Reader {
             _ => &NULL,
         };
         if name.as_str() == Some("call_mcp_tool") {
-            // json.loads(Arguments or "{}"): anything but readable JSON text reads as no arguments
+            // Arguments is JSON text: anything else reads as no arguments
             let inner = match args.get("Arguments") {
                 Value::Str(s) if !s.is_empty() => parse_str(s).unwrap_or(Value::Object(Map::new())),
                 _ => Value::Object(Map::new()),
             };
-            let tool = format!("mcp__{}__{}", py_str(&unquote(args.get("ServerName"))), py_str(&unquote(args.get("ToolName"))));
+            let tool = format!("mcp__{}__{}", text_of(&unquote(args.get("ServerName"))), text_of(&unquote(args.get("ToolName"))));
             return step_item(&Value::Str(tool), &inner, t, &self.names, &self.home);
         }
         let key = ["toolSummary", "Path", "query", "Prompt"].into_iter().find(|k| args.get(k).truthy());
-        let what = key.map(|k| one_line(&py_str(&unquote(args.get(k))), 300)).unwrap_or_default();
+        let what = key.map(|k| one_line(&text_of(&unquote(args.get(k))), 300)).unwrap_or_default();
         let tip = match what.strip_prefix(self.home.as_str()) {
             Some(rest) => format!("~{}", rest),
             None => what.clone(),
