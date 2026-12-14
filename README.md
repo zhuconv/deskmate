@@ -52,19 +52,27 @@ Early release, for Macs with Apple silicon. Deskmate isn't signed with an Apple 
   ```sh
   git clone https://github.com/zhuconv/cua && cd cua && git checkout 8306df322
   libs/cua-driver/deskmate/install.sh --release --require-stable-signing
-  deskmate permissions grant
+  ~/.local/bin/deskmate permissions grant
   ```
 
   The driver installs as `~/.deskmate-driver/Deskmate.app`, with the `deskmate` command in `~/.local/bin`, beside any
   official cua-driver. With `--require-stable-signing` it installs only when it can sign the app with a certificate of
-  yours, so the permissions you grant survive a rebuild; without one, it says how to make one.
+  yours, so the permissions you grant survive a rebuild; without one, it stops and prints the commands that make one.
   `deskmate permissions grant` walks you through turning on Accessibility and Screen Recording for it: System Settings
-  lists it as **Deskmate**, with Deskmate's icon.
+  lists it as **Deskmate**, with Deskmate's icon (the Deskmate app itself asks for neither).
 
-  Deskmate gives the driver to the Claude Code and Codex tasks it starts; agy tasks use the driver in agy's own MCP
-  settings. For agy's sessions to show their conversations in Deskmate, have that MCP server run Deskmate's tap, which
-  starts the driver: the command `~/Library/Application Support/io.github.zhuconv.deskmate/backend/deskmate-backend`
-  (with your home folder spelled out; Deskmate puts the program there when it starts) and the argument `tap`.
+  Deskmate gives the driver to the Claude Code and Codex tasks it starts. Agents you run in a terminal reach it through
+  their own MCP settings, and then show in the sidebar:
+
+  ```sh
+  claude mcp add --scope user deskmate -- ~/.deskmate-driver/Deskmate.app/Contents/MacOS/deskmate mcp
+  codex mcp add deskmate -- ~/.deskmate-driver/Deskmate.app/Contents/MacOS/deskmate mcp
+  ```
+
+  agy tasks, too, use the driver in agy's MCP settings (`~/.gemini/config/mcp_config.json`). For agy's sessions to show
+  their conversations in Deskmate, have that MCP server run Deskmate's tap, which starts the driver: the command
+  `~/Library/Application Support/io.github.zhuconv.deskmate/backend/deskmate-backend` (with your home folder spelled
+  out; Deskmate puts the program there when it starts) and the argument `tap`.
 
 ## Install
 
@@ -79,8 +87,9 @@ Early release, for Macs with Apple silicon. Deskmate isn't signed with an Apple 
 
 To remove Deskmate, quit it and delete `/Applications/Deskmate.app` and
 `~/Library/Application Support/io.github.zhuconv.deskmate`. The driver and `~/.deskmate/agents` stay until you remove
-them too: the driver with `libs/cua-driver/deskmate/uninstall.sh` in its checkout. If agy runs the driver through
-Deskmate's tap, set its MCP server back to `deskmate mcp` first.
+them too: the driver with `libs/cua-driver/deskmate/uninstall.sh` in its checkout, which also takes it out of Claude
+Code's MCP settings (take the `deskmate` entries out of Codex's and agy's yourself). If you keep the driver but agy
+runs it through Deskmate's tap, set agy's MCP server back to `deskmate mcp` first.
 
 ## Use
 
