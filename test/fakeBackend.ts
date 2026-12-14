@@ -14,18 +14,22 @@ export const WINDOW = { pid: 4242, window_id: 7, app: "Expenses", title: "", bou
 /** Our driver's word on the agent's window, as the backend reports it: the person used it while the agent
  * worked (`asking`), or holds it (`holder`, after Take over). Tests set `asking`; the app's control calls change both. */
 export const driver = { asking: false, holder: null as string | null, agents: [] as { ns: string; tag: string; pid: number; window_id: number; idle_ms: number }[],
+  /** The agent handed its window to the person (`hand_off`): why, and what it asks. */
+  handedOff: null as { reason: string; message: string } | null,
   /** Why Watch's raise fails, as the backend says it (null: it works). */
   refusesFront: null as string | null };
 
 function heldNow() {
   const at = { ns: "deskmate-driver", pid: WINDOW.pid, window_id: WINDOW.window_id };
   if (driver.holder) return [{ ...at, state: driver.holder }];
+  if (driver.handedOff) return [{ ...at, state: "handed_off", ...driver.handedOff }];
   return driver.asking ? [{ ...at, state: "asking", asks_until_ms: Date.now() + 8000 }] : [];
 }
 
 export function setUp(storage: Record<string, string> = {}) {
   driver.asking = false;
   driver.holder = null;
+  driver.handedOff = null;
   driver.agents = [];
   driver.refusesFront = null;
   // The window in front, as the backend's long-poll gives it: another app's, until Watch raises the expense form.
@@ -44,6 +48,8 @@ export function setUp(storage: Record<string, string> = {}) {
         const action = JSON.parse(request.body ?? "{}").action;
         driver.asking = false;
         driver.holder = action === "take" ? "person" : null;
+        // Any answer hands the window back.
+        driver.handedOff = null;
         return { body: { ok: true, error: null } };
       },
       [`GET ${BASE}api/chat*`]: { body: { agent: null, items: [], next: 0, live: null, live_sig: "", now: NOW }, delay: 8000 },

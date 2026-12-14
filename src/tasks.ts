@@ -2,7 +2,7 @@
 import manifest from "../nsh.json";
 import { batch, signal } from "nsh";
 import { homedir } from "os";
-import { agentDone, returnWindow, sendControl, type DriverAgent, type Item, type Live } from "./api";
+import { agentDone, returnWindow, sendControl, type ControlAction, type DriverAgent, type Held, type Item, type Live } from "./api";
 import { AcpConnection, RpcError, type OnWithdrawn } from "./acp/connection";
 import { AGENT_LABELS, ensureDriverShim, ensureWorkDir, launchOf, QUESTION_IN, sessionParams, type AgentKind } from "./acp/agents";
 import {
@@ -38,6 +38,13 @@ const FLUSH_MS = 40;
 /** What the agent hears when the person hands the window back (the chat shows a note instead). */
 const HAND_BACK = "[Deskmate] I took over the window you were using and now hand it back to you. It may have changed "
   + "while I had it: call claim_control once, look at it again before you act, then carry on with the task.";
+/** The person's answers when the agent handed them a window: to work in front of its app, or after a step of theirs. */
+const FOREGROUND_YES = "[Deskmate] Yes: you may work in front of that app until this turn ends. Call claim_control "
+  + "once, then try again.";
+const FOREGROUND_NO = "[Deskmate] No: don't work in front of that app. Call claim_control once, then carry on in the "
+  + "background, or tell me what you couldn't do.";
+const STEP_DONE = "[Deskmate] I did what you asked in the window you handed me and hand it back to you. Call "
+  + "claim_control once, look at it again before you act, then carry on with the task.";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -46,6 +53,8 @@ export class Task {
   /** The task's name: its first message, until the agent names the conversation (claude-agent-acp sends the title
    * Claude Code gives a session, a few seconds after the first message). */
   readonly title = signal("");
+  /** The person named the task themselves: the agent's titles no longer change it. */
+  private renamed = false;
   readonly state = signal<TaskState>("starting");
   readonly items = signal<Item[]>([]);
   readonly live = signal<Live | null>(null);
@@ -180,6 +189,29 @@ export class Task {
     const prompt = [HAND_BACK, ...said].join("\n\n");
     this.flush(true);
     if (this.working) this.resumeNext = prompt; // the stopped turn is still ending
+    else void this.turn(prompt);
+  }
+
+  /** The person names the task; an empty name gives it back to the agent's titles. */
+  rename(name: string) {
+    const named = oneLine(name, 120);
+    this.renamed = !!named;
+    this.title.set(named || this.firstMessage);
+  }
+
+  /** The person answers the agent that handed them `held`: for reason `foreground`, whether it may work in front of
+   * that app this turn (`allow`); for any other reason, that they did the step (`done`). Either way the agent hears
+   * it and carries on. */
+  answerHandOff(held: Held, answer: "allow" | "deny" | "done") {
+    const action: ControlAction = answer === "allow" ? "allow_foreground" : answer === "deny" ? "deny_foreground" : "release";
+    void sendControl({ ns: held.ns, pid: held.pid, window_id: held.window_id }, action).catch(() => undefined);
+    const note = answer === "allow" ? `You let ${this.agentName} work in front of the window this turn.`
+      : answer === "deny" ? `You kept ${this.agentName} in the background.`
+      : `You handed the window back to ${this.agentName}.`;
+    addNote(this.convo, note, Date.now());
+    this.flush(true);
+    const prompt = answer === "allow" ? FOREGROUND_YES : answer === "deny" ? FOREGROUND_NO : STEP_DONE;
+    if (this.working) this.resumeNext = prompt; // the turn that asked is still ending
     else void this.turn(prompt);
   }
 
@@ -460,7 +492,7 @@ export class Task {
     }
     if (update?.sessionUpdate === "session_info_update") {
       // A title the agent gave the conversation names the task; null takes it back. No title: nothing changed.
-      if (update.title !== undefined) this.title.set(oneLine(update.title, 120) || this.firstMessage);
+      if (update.title !== undefined && !this.renamed) this.title.set(oneLine(update.title, 120) || this.firstMessage);
       return;
     }
     if (applyUpdate(this.convo, p.update, Date.now())) this.flush();

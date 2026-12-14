@@ -16,6 +16,7 @@ import { afterWindowButtons, TOOLBAR, WindowControls } from "./chrome";
 import { ago, agentName, sessionTitle } from "./format";
 import { agentList, currentSelection, localNow, pickAgent, pickTask, serverNow, shownAgent } from "./store";
 import { taskList, type Task } from "./tasks";
+import { openTaskMenu } from "./taskMenu";
 
 export const SIDEBAR_WIDTH = workbenchLayout.navMediumWidth;
 const inset = () => space(2);
@@ -65,17 +66,20 @@ function TaskRow(props: { task: () => Task }) {
     const s = currentSelection();
     return s.kind === "task" && s.id === t().id;
   };
+  // A right click renames the task or copies its title or session id.
   return (
-    <Row
-      label={t().title()}
-      state={withStatus(t().agentName, state())}
-      mark={state()}
-      icon="message-circle"
-      when={state() === "working" || state() === "starting" ? "" : ago(localNow() - t().activeAt())}
-      dim={state() === "ended" || state() === "failed"}
-      selected={selected()}
-      onPress={() => pickTask(t().id)}
-    />
+    <View onContextMenu={(e) => openTaskMenu(t(), e.pagePosition, () => pickTask(t().id))}>
+      <Row
+        label={t().title()}
+        state={withStatus(t().agentName, state())}
+        mark={state()}
+        icon="message-circle"
+        when={state() === "working" || state() === "starting" ? "" : ago(localNow() - t().activeAt())}
+        dim={state() === "ended" || state() === "failed"}
+        selected={selected()}
+        onPress={() => pickTask(t().id)}
+      />
+    </View>
   );
 }
 

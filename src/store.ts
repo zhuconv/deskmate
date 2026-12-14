@@ -329,7 +329,10 @@ async function pollState() {
   stateBusy = false;
 }
 
-const ACTION_WORDS: Record<api.ControlAction, string> = { take: "take over", continue: "let it continue", release: "hand back" };
+const ACTION_WORDS: Record<api.ControlAction, string> = {
+  take: "take over", continue: "let it continue", release: "hand back",
+  allow_foreground: "answer the agent", deny_foreground: "answer the agent",
+};
 
 export async function takeOver(action: api.ControlAction) {
   const target = control();

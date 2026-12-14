@@ -287,6 +287,31 @@ withAgent("asks the person who used the agent's window, and lets the agent go on
   expect(controls(app).slice(1)).toEqual([{ pid: 4242, window_id: 7, action: "take" }]);
 });
 
+withAgent("asks the person before the agent works in front of an app, and tells the agent their answer", async () => {
+  const app = await setUp();
+  await app.press("id:more");
+  await app.press("id:menu-new-task");
+  await app.type("id:composer", "Slowly fill in the expense form");
+  await app.submit("id:composer");
+  await workingIn(app);
+  // The driver refused the agent's click in front, so it handed the window off to ask.
+  driver.handedOff = { reason: "foreground", message: "Bring Expenses to the front to read the total" };
+  await app.waitFor("id:foreground-allow", { timeout: 5000 });
+  expect(has(app.texts(), "Test agent asks to work in front of Expenses, which moves your pointer or brings the window "
+    + "forward: “Bring Expenses to the front to read the total”")).toBe(true);
+  await app.press("id:foreground-allow");
+  await app.waitUntil(() => controls(app).some((c) => c.action === "allow_foreground"), { timeout: 5000 });
+  expect(controls(app)).toEqual([{ ns: "deskmate-driver", pid: 4242, window_id: 7, action: "allow_foreground" }]);
+  await app.waitFor("text:You let Test agent work in front of the window this turn.", { timeout: 5000 });
+  // A hand-off for a step of the person's own: they hand the window back when done.
+  driver.handedOff = { reason: "sign_in", message: "Sign in to Expenses" };
+  await app.waitFor("id:hand-off-done", { timeout: 5000 });
+  expect(has(app.texts(), "Test agent handed you Expenses: “Sign in to Expenses”")).toBe(true);
+  await app.press("id:hand-off-done");
+  await app.waitUntil(() => controls(app).length === 2, { timeout: 5000 });
+  expect(controls(app)[1]).toEqual({ ns: "deskmate-driver", pid: 4242, window_id: 7, action: "release" });
+});
+
 withAgent("learns the window of an agent that works through scripts from the driver, by the task's tag", async () => {
   const app = await setUp();
   await app.press("id:more");

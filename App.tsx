@@ -1,4 +1,4 @@
-import { cleanup, mount, signal, View, type Signal, type ViewRef } from "nsh";
+import { cleanup, effect, mount, signal, untracked, View, type Signal, type ViewRef } from "nsh";
 import { TitleBar } from "nsh/base";
 import { isAvailable, Window } from "nsh/desktop";
 import { sizeToken, space, TextLabel, textRecipe, token, UiTheme } from "./src/obf/appearance";
@@ -10,6 +10,8 @@ import { Icon } from "./src/obf/icon";
 import { IconCircleButton } from "./src/obf/iconCircleButton";
 import { AGENT_LABELS, offeredKinds, type AgentKind } from "./src/acp/agents";
 import { LiveBanner, ToolbarLive, useLive, type Live } from "./src/LiveCard";
+import { Input } from "./src/obf/forms";
+import { notice, openTaskMenu, renaming } from "./src/taskMenu";
 import { ModelPicker } from "./src/ModelPicker";
 import { pickedKind } from "./src/acp/options";
 import { afterWindowButtons, loadSidebar, mainOpen, setUpMenuBar, sidebarOpen, TOOLBAR, WindowControls } from "./src/chrome";
@@ -30,6 +32,12 @@ import { WatchBar } from "./src/WatchBar";
 function Toolbar(props: { live: Live }) {
   const task = () => shownTask();
   const agent = () => currentAgent();
+  // Renaming the task on show: its name in a field, Return keeps it, leaving the field drops it.
+  const editing = () => !!task() && renaming() === task()!.id;
+  const draft = signal("");
+  effect(() => {
+    if (editing()) draft.set(untracked(() => task()!.title()));
+  });
   const title = () => {
     const t = task();
     if (t) return t.title();
@@ -37,6 +45,8 @@ function Toolbar(props: { live: Live }) {
     return a ? sessionTitle(a) : choosingNew() ? "New task" : "Deskmate";
   };
   const subtitle = () => {
+    const said = notice();
+    if (said && said.id === task()?.id) return said.text;
     if (!task() && !agent()) return choosingNew() ? "Pick an agent and say what to do" : "";
     const where = props.live.where();
     return [props.live.who(), task() ? "" : "terminal session", where ? `in ${where}` : ""].filter(Boolean).join(" · ");
@@ -49,10 +59,20 @@ function Toolbar(props: { live: Live }) {
       <If when={!sidebarOpen()}>
         <WindowControls />
       </If>
-      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-        <TextLabel style={{ ...textRecipe("type.flow.control"), fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>
-          {title()}
-        </TextLabel>
+      {/* The title can be selected and copied; a right click on it renames the task or copies its title or
+          session id, as on its row in the sidebar. */}
+      <View selectable style={{ flex: 1, minWidth: 0, gap: 1 }}
+        onContextMenu={(e) => { const t = task(); if (t) openTaskMenu(t, e.pagePosition, () => {}); }}>
+        <If when={editing()} else={
+          <TextLabel style={{ ...textRecipe("type.flow.control"), fontWeight: "600", numberOfLines: 1, textOverflow: "ellipsis" }}>
+            {title()}
+          </TextLabel>
+        }>
+          <Input testID="rename-task" label="Task name" size="sm" autoFocus value={draft()}
+            onValueChange={(value) => draft.set(value)}
+            onSubmit={() => { task()?.rename(draft()); renaming.set(null); }}
+            onBlur={() => renaming.set(null)} />
+        </If>
         <If when={subtitle()}>
           <TextLabel tone="secondary" style={{ ...textRecipe("type.flow.meta"), numberOfLines: 1, textOverflow: "ellipsis" }}>
             {subtitle()}
@@ -200,7 +220,7 @@ function ConversationFooter() {
   const kind = signal<AgentKind | null>(null);
   return (
     <View style={{ width: "100%", maxWidth: COLUMN, alignSelf: "center", gap: space(3), flexShrink: 0,
-      paddingHorizontal: space(6), paddingBottom: space(5) }}>
+      paddingHorizontal: space(3), paddingBottom: space(3) }}>
       <If when={choosingNew() || !!shownTask()} else={
         <If when={shownAgent()}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space(2), paddingTop: space(3),

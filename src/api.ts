@@ -54,7 +54,11 @@ export interface Held {
   state: "asking" | "person" | "handed_off" | "released";
   asks_until_ms?: number;
   since_ms?: number;
+  /** A hand-off's message: what the agent asks the person to do. */
   message?: string;
+  /** Why the agent handed the window off: `foreground` asks to work in front of its app (the person allows it or
+   * not); `sign_in`, `human_check`, `irreversible` and `other` ask the person to do a step. */
+  reason?: string;
 }
 
 export interface State {
@@ -155,7 +159,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 /** The person takes the window over, lets a paused agent go on, or hands the window back. */
-export type ControlAction = "take" | "continue" | "release";
+export type ControlAction = "take" | "continue" | "release" | "allow_foreground" | "deny_foreground";
 
 /** The window to act on; without `ns`, on every daemon of our driver (an app task's window). */
 export interface ControlTarget {

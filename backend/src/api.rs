@@ -319,7 +319,7 @@ pub struct Failed(pub String);
 pub fn control_action(app: &App, body: &Value) -> Result<Map, Failed> {
     let (ns, pid, wid, action) = (body.get("ns"), body.get("pid"), body.get("window_id"), body.get("action"));
     let action = match action.as_str() {
-        Some(a @ ("touch" | "take" | "continue" | "release")) => a,
+        Some(a @ ("touch" | "take" | "continue" | "release" | "allow_foreground" | "deny_foreground")) => a,
         _ => return Ok(bad_request()),
     };
     let (p, w) = match (strict_int(pid), strict_int(wid)) {

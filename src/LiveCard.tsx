@@ -65,6 +65,13 @@ export function useLive() {
     const h = w && working() && !held() ? heldOn(w.pid, w.windowId) : null;
     return h?.state === "asking" ? h : null;
   };
+  // The agent handed its window to the person: to work in front of its app (they allow it or not), or for a step
+  // only they can do. Only an app task's agent hears the answer.
+  const handed = () => {
+    const w = target();
+    const h = w && task() && !held() ? heldOn(w.pid, w.windowId) : null;
+    return h?.state === "handed_off" ? h : null;
+  };
   // A task the app started can always be held back; a terminal's agent only on our driver.
   const canTakeOver = () => (task() ? working() : !!currentControl() && working());
   const where = () => {
@@ -73,7 +80,7 @@ export function useLive() {
     return i.title ? `${i.app} · “${i.title}”` : i.app;
   };
   return {
-    key, target, task, who, state, working, held, ask, canTakeOver, where,
+    key, target, task, who, state, working, held, ask, handed, canTakeOver, where,
     // Watch is for an agent at work; for one that stopped, the button only brings its last window forward.
     watchLabel: () => (!working() && !held() ? "Show window" : isWatching(key()!) ? "Watching" : "Watch"),
     watchBusy: () => watchPending(key()!),
@@ -86,6 +93,7 @@ export function useLive() {
     },
     resumeNow: () => (task() ? task()!.resume() : void takeOver("release")),
     letContinue: () => { const h = ask(); if (h) void actOnHeld(h, "continue"); },
+    answerHandOff: (answer: "allow" | "deny" | "done") => { const h = handed(); const t = task(); if (h && t) t.answerHandOff(h, answer); },
     problem: () => (key() ? watchProblem(key()!) : null),
   };
 }
@@ -168,6 +176,22 @@ export function LiveBanner(props: { live: Live }) {
             <Button testID="ask-take-over" label="Take over" leadingIcon="mouse-pointer-click" variant="primary" size="xs" onPress={l.takeOverNow} />
             <Button testID="ask-continue" label="Let it continue" leadingIcon="play" variant="quiet" size="xs" onPress={l.letContinue} />
           </Banner>
+        )}
+      </If>
+      <If when={l.handed()}>
+        {(h) => (
+          <If when={h().reason === "foreground"} else={
+            <Banner icon="user" surface="color.accent.surface" content="color.accent.default"
+              text={`${l.who()} handed you ${l.where() || "its window"}${h().message ? `: “${h().message}”` : "."}`}>
+              <Button testID="hand-off-done" label="Hand back" leadingIcon="play" variant="primary" size="xs" onPress={() => l.answerHandOff("done")} />
+            </Banner>
+          }>
+            <Banner icon="mouse-pointer-click" surface="color.status.warning.surface" content="color.status.warning.content"
+              text={`${l.who()} asks to work in front of ${l.where() || "its window"}, which moves your pointer or brings the window forward${h().message ? `: “${h().message}”` : "."}`}>
+              <Button testID="foreground-allow" label="Allow" variant="primary" size="xs" onPress={() => l.answerHandOff("allow")} />
+              <Button testID="foreground-deny" label="Don't allow" variant="quiet" size="xs" onPress={() => l.answerHandOff("deny")} />
+            </Banner>
+          </If>
         )}
       </If>
       <If when={l.problem()}>
