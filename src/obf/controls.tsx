@@ -232,6 +232,8 @@ export function Field(props: Pick<InputProps, "autoComplete" | "keyboardType" | 
   labelAction?: JSX.Element;
   children?: JSX.Element;
   inputRef?: (ref: InputRef | null) => void;
+  /** Select the whole text when the field takes the keyboard, to type over it (a rename). */
+  selectTextOnFocus?: boolean;
   focusShadow?: string;
   style?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
@@ -251,6 +253,7 @@ export function Field(props: Pick<InputProps, "autoComplete" | "keyboardType" | 
         placeholder={props.placeholder} value={props.value}
         disabled={props.disabled} masked={props.masked} readonly={props.readonly} multiline={props.multiline}
         autoFocus={props.autoFocus ?? automaticFocus}
+        selectTextOnFocus={props.selectTextOnFocus}
         ref={node => props.inputRef?.(node)}
         onFocus={props.onFocus} onBlur={props.onBlur}
         submitBehavior={props.multiline ? "newline" : "submit"}

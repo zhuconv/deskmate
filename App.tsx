@@ -1,4 +1,4 @@
-import { cleanup, effect, mount, signal, untracked, View, type Signal, type ViewRef } from "nsh";
+import { cleanup, effect, mount, signal, untracked, View, type InputRef, type Signal, type ViewRef } from "nsh";
 import { TitleBar } from "nsh/base";
 import { isAvailable, Window } from "nsh/desktop";
 import { sizeToken, space, TextLabel, textRecipe, token, UiTheme } from "./src/obf/appearance";
@@ -35,8 +35,12 @@ function Toolbar(props: { live: Live }) {
   // Renaming the task on show: its name in a field, Return keeps it, leaving the field drops it.
   const editing = () => !!task() && renaming() === task()!.id;
   const draft = signal("");
+  let nameField: InputRef | null = null;
   effect(() => {
-    if (editing()) draft.set(untracked(() => task()!.title()));
+    if (!editing()) return;
+    draft.set(untracked(() => task()!.title()));
+    // The field takes the keyboard once it is in the window, its name selected to type over.
+    setTimeout(() => nameField?.focus(), 50);
   });
   const title = () => {
     const t = task();
@@ -69,6 +73,8 @@ function Toolbar(props: { live: Live }) {
           </TextLabel>
         }>
           <Input testID="rename-task" label="Task name" size="sm" autoFocus value={draft()}
+            inputRef={(ref) => { nameField = ref; }}
+            selectTextOnFocus
             onValueChange={(value) => draft.set(value)}
             onSubmit={() => { task()?.rename(draft()); renaming.set(null); }}
             onBlur={() => renaming.set(null)} />
@@ -212,6 +218,9 @@ function TaskComposer(props: { draft: Signal<string>; kind: Signal<AgentKind | n
   );
 }
 
+/** The message box may grow wider than the conversation's column, so it sits close to the window's edges. */
+const COMPOSER = 800;
+
 const SUGGESTIONS = ["Fill in the expense form in Expenses", "Tidy up my Downloads folder", "Check whether Bluetooth is on"];
 
 // Keep the draft and agent choice when switching to a terminal session, but unmount the input and picker.
@@ -219,7 +228,7 @@ function ConversationFooter() {
   const draft = signal("");
   const kind = signal<AgentKind | null>(null);
   return (
-    <View style={{ width: "100%", maxWidth: COLUMN, alignSelf: "center", gap: space(3), flexShrink: 0,
+    <View style={{ width: "100%", maxWidth: COMPOSER, alignSelf: "center", gap: space(3), flexShrink: 0,
       paddingHorizontal: space(3), paddingBottom: space(3) }}>
       <If when={choosingNew() || !!shownTask()} else={
         <If when={shownAgent()}>

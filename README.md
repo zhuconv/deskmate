@@ -50,7 +50,7 @@ Early release, for Macs with Apple silicon. Deskmate isn't signed with an Apple 
   (`xcode-select --install`):
 
   ```sh
-  git clone https://github.com/zhuconv/cua && cd cua && git checkout 8306df322
+  git clone https://github.com/zhuconv/cua && cd cua && git checkout f71076117
   libs/cua-driver/deskmate/install.sh --release --require-stable-signing
   ~/.local/bin/deskmate permissions grant
   ```

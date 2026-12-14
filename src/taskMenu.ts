@@ -19,18 +19,24 @@ export async function copyFor(task: Task, text: string, what: string) {
   }, 2500);
 }
 
-/** The menu's items; `show` puts the task on show first, where the toolbar renames it. */
-export function taskMenu(task: Task, show: () => void) {
+/** The menu's items; `rename` starts renaming the task (once the menu has closed). */
+export function taskMenu(task: Task, rename: () => void) {
   const session = task.agentSession();
   return [
-    { label: "Rename…", onSelect: () => { show(); renaming.set(task.id); } },
+    { label: "Rename…", onSelect: rename },
     { type: "separator" as const },
     { label: "Copy Title", onSelect: () => void copyFor(task, task.title(), "title") },
     { label: "Copy Session ID", disabled: !session, onSelect: () => { if (session) void copyFor(task, session, "session ID"); } },
   ];
 }
 
+/** Opens the menu at `at`; `show` puts the task on show, where the toolbar renames it. The name field comes a moment
+ * after Rename is chosen: while macOS still closes the menu, the window can't give the field the keyboard. */
 export function openTaskMenu(task: Task, at: { x: number; y: number } | undefined, show: () => void) {
   if (!isAvailable) return;
-  void Menu.popup(taskMenu(task, show), at);
+  const rename = () => setTimeout(() => {
+    show();
+    renaming.set(task.id);
+  }, 100);
+  void Menu.popup(taskMenu(task, rename), at);
 }
