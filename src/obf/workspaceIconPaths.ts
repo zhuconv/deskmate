@@ -1,4 +1,4 @@
-// Lucide paths (ISC License, https://lucide.dev) for workspace
+// Lucide paths (ISC License, https://lucide.dev; the notice is in LICENSE-lucide beside this file) for workspace
 // glyphs that are outside the public design system's Icon catalog.
 
 export const workspaceIconPaths = {

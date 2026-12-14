@@ -1,0 +1,154 @@
+# Deskmate
+
+**Hand a task to an AI agent, and keep using your Mac while it works in your apps.**
+
+Deskmate is a Mac app for AI agents that operate other apps. Claude Code, Codex or agy work in your apps' windows
+through [cua-driver](https://github.com/trycua/cua), in the background, without taking your pointer or keyboard. You
+can watch the agent's window, take it over at any time, and the agent asks you before anything it can't undo.
+
+![Deskmate following an agent's task: the conversation, the steps it took, and Watch and Take over](docs/deskmate.png)
+
+Early release, for Macs with Apple silicon. Deskmate isn't signed with an Apple Developer ID: see [Install](#install).
+
+## What it does
+
+- **Works beside you.** The agent clicks and types in an app's window while you keep working. A window it reads is
+  enlarged behind yours, so the app keeps drawing it, and goes back to its size when the agent is done.
+- **Watch.** Brings the agent's window forward with the agent's cursor in it. A bar under the window says what the
+  agent is doing.
+- **Take over.** The window is yours until you press **Resume agent**; the agent waits.
+- **Pause on touch.** Click inside the agent's window and the agent pauses. It goes on when the countdown ends, unless
+  you press **Take over**.
+- **Asks first.** Before it sends a message or an email, posts, pays, or deletes something for good, the agent says
+  exactly what will happen and waits for your answer. Other steps can ask for approval: **Allow**, **Always allow** or
+  **Deny**.
+- **Terminal sessions.** Claude Code, Codex and agy sessions you run in a terminal show in the sidebar, view only,
+  while they use cua-driver.
+
+## Requirements
+
+- A Mac with Apple silicon, on macOS 14 or later.
+- Xcode Command Line Tools, for the `python3` that Deskmate's background service runs on: `xcode-select --install`.
+- At least one agent, signed in (run it once in Terminal). Deskmate looks for each in one place only:
+
+  | Agent | Install | Where Deskmate looks |
+  |---|---|---|
+  | Claude Code | `curl -fsSL https://claude.ai/install.sh \| bash` | `~/.local/bin/claude` |
+  | Codex | `brew install --cask codex` | `/opt/homebrew/bin/codex` |
+  | agy, Google Antigravity's CLI | Antigravity's installer | `~/.local/bin/agy` |
+
+- For Claude Code and Codex: Node 22.3 or later (`brew install node`) and their ACP adapters, in a folder Deskmate
+  shares with [zenius](https://github.com/zhuconv/zenius):
+
+  ```sh
+  mkdir -p ~/.zenius/agents
+  ln -sf "$(command -v node)" ~/.zenius/agents/node
+  npm install --prefix ~/.zenius/agents @agentclientprotocol/claude-agent-acp@0.107.0 @agentclientprotocol/codex-acp@2.6.0
+  ```
+
+- The patched cua-driver, `CuaDriverLocal.app`. Agents use it to operate your apps; Watch, Take over and Pause on touch
+  need it. Building it needs Rust ([rustup.rs](https://rustup.rs)):
+
+  ```sh
+  git clone https://github.com/zhuconv/cua && cd cua && git checkout 4849a7582
+  libs/cua-driver/scripts/install-local.sh --release
+  ```
+
+  It installs beside any official cua-driver. Turn on Accessibility and Screen Recording for **Cua Driver Local** in
+  System Settings › Privacy & Security. Deskmate gives it to the Claude Code and Codex tasks it starts; agy tasks use
+  the cua-driver in agy's own MCP settings.
+
+## Install
+
+1. Download `Deskmate-<version>-macos.zip` from the [latest release](https://github.com/zhuconv/deskmate/releases/latest),
+   and check it against the SHA-256 in the release notes: `shasum -a 256 Deskmate-*-macos.zip`.
+2. Unzip it and move `Deskmate.app` to Applications.
+3. macOS blocks the first open, as Deskmate isn't signed with an Apple Developer ID. Open it once, then press
+   **Open Anyway** in System Settings › Privacy & Security. Once the checksum matches, this does the same:
+   `xattr -dr com.apple.quarantine /Applications/Deskmate.app`.
+4. Open Deskmate. It starts its background service, which listens on 127.0.0.1 only and quits 15 minutes after
+   Deskmate stops using it. Settings (⌘,) shows whether it runs.
+
+To remove Deskmate, quit it and delete `/Applications/Deskmate.app` and
+`~/Library/Application Support/io.github.zhuconv.deskmate`. CuaDriverLocal and `~/.zenius/agents` stay until you
+delete them too.
+
+## Use
+
+1. Press ⌘N and say what to do, for example: *In Notes, start a packing list for Saturday's hike.*
+2. Pick the agent and its model under the box: Claude, GPT for Codex, Gemini for agy.
+3. The agent works in the background, and the task shows its steps as it goes. Press **Watch** to see its window, or
+   **Take over** to do something yourself, then **Resume agent**.
+4. When the agent needs your answer, a card comes up over the conversation. Reply in the box to say more; the agent
+   reads it after the current turn.
+
+| Keys | |
+|---|---|
+| ⌘N | New task |
+| ⌃⌘S | Show or hide the sidebar |
+| ⌘, | Settings |
+| ⌘W | Close the window: tasks keep running, and Deskmate stays in the Dock |
+
+## How it works
+
+```mermaid
+flowchart LR
+  you([You]) --> app[Deskmate]
+  app -->|ACP| agent[Claude Code, Codex, agy]
+  agent -->|MCP| driver[cua-driver]
+  driver -->|Accessibility, Screen Recording| apps[Your apps]
+  app -->|127.0.0.1| service[Background service]
+  service -->|local socket| driver
+```
+
+- **Deskmate** starts each agent and talks to it over the [Agent Client Protocol](https://agentclientprotocol.com)
+  (ACP): Claude Code through claude-agent-acp, Codex through codex-acp, and agy through its own `agy acp`.
+- **cua-driver** gives the agents tools to read and operate app windows. Deskmate uses a fork,
+  [zhuconv/cua](https://github.com/zhuconv/cua), which adds what Watch, Take over and Pause on touch need: a live
+  feed of the agent's cursor, handing a window between you and the agent, noticing your clicks in the agent's window,
+  and keeping a window drawing behind yours.
+- **The background service** (`backend/`, Python's standard library only) follows the driver's cursor feed and the
+  transcripts of terminal sessions, and brings windows forward for Watch.
+
+## Privacy
+
+- Deskmate and its background service talk only to programs on your Mac: over 127.0.0.1 and the driver's local socket.
+- Each agent talks to its own provider (Anthropic, OpenAI or Google), as it does in a terminal. What it reads of your
+  windows, screenshots and text, goes there too.
+- Deskmate turns off cua-driver's telemetry for the Claude Code and Codex tasks it starts.
+
+## Development
+
+Deskmate is built with [NSH](https://nsh.dev) 0.9: its interface is TSX that each platform draws with native controls.
+
+```sh
+nsh run                                                       # the app, with hot reload
+nsh check                                                     # type-check
+DESKMATE_FAKE_AGENT=$PWD/dev/fake_acp_agent.mjs nsh test      # headless tests, with a scripted agent
+DESKMATE_E2E=claude,codex,agy nsh test e2e/agents.test.tsx    # real agents: one short model call each
+nsh package --target macos -o dist                            # build Deskmate.app
+```
+
+Tests run headless, except those whose first lines say `--target macos`: they open a real window.
+
+| Path | What's there |
+|---|---|
+| `App.tsx`, `src/` | The app: tasks, the ACP client (`src/acp/`), Watch, the window |
+| `src/obf/` | Interface components from OpenBitFun |
+| `backend/` | The background service the app ships: `server.py` and its page |
+| `dev/` | A stand-in background service and a scripted agent, to try the app without agents |
+| `test/`, `e2e/` | Headless tests; tests with real agents or a real window |
+
+## Credits
+
+- [OpenBitFun](https://openbitfun.com): the interface components and design tokens in `src/obf/` (MIT).
+- [Lucide](https://lucide.dev): the icons in `src/obf/` (ISC, some MIT from Feather).
+- [cua-driver](https://github.com/trycua/cua) by Cua AI (MIT): computer use, through the
+  [zhuconv/cua](https://github.com/zhuconv/cua) fork.
+- [zenius](https://github.com/zhuconv/zenius): the agent picker and how a task shows an agent's work follow its sidebar.
+- [NSH](https://nsh.dev) by Longbridge: the app framework.
+
+## License
+
+MIT, © 2026 zhuconv: see [LICENSE](LICENSE). `src/obf/` keeps OpenBitFun's license ([src/obf/LICENSE](src/obf/LICENSE))
+and Lucide's for its icons ([src/obf/LICENSE-lucide](src/obf/LICENSE-lucide)).
