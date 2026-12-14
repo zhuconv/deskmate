@@ -112,12 +112,12 @@ function endThought(c: Conversation, nowMs: number) {
 }
 
 /** The tool a call names, and its arguments; `named` says the name is the tool's own, not just the call's title. A
- * shell command that runs `deskmate-driver call` reads as that call, under Deskmate Driver's MCP name (`calls`
+ * shell command that runs `deskmate call` reads as that call, under our driver's MCP name (`calls`
  * counts the driver calls in it). */
 function toolOf(update: Json): { name: string; args: unknown; named: boolean; calls?: number } {
   const command = shellCommand(update.rawInput);
   const cli = command ? driverFromShell(command) : null;
-  if (cli) return { name: `mcp__deskmate-driver__${cli.tool}`, args: cli.args, named: true, calls: cli.calls };
+  if (cli) return { name: `mcp__deskmate__${cli.tool}`, args: cli.args, named: true, calls: cli.calls };
   return namedTool(update);
 }
 

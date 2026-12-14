@@ -1,4 +1,4 @@
-//! A Deskmate Driver MCP connection of the backend's own (`deskmate-driver mcp` on stdio). It never
+//! An MCP connection of the backend's own to our driver (`deskmate mcp` on stdio). It never
 //! names a session. Used for reads (list_windows) and Watch's bring_to_front.
 
 use crate::json::{dumps, parse_bytes, same_value, text_of, type_name, Map, Value};
@@ -49,7 +49,7 @@ pub struct Driver {
 
 impl Conn {
     fn send(&mut self, msg: &Map) -> Result<(), String> {
-        let p = self.p.as_mut().ok_or("Deskmate Driver exited")?;
+        let p = self.p.as_mut().ok_or("Deskmate's driver exited")?;
         let mut line = dumps(&Value::Object(msg.clone()));
         line.push('\n');
         p.input.write_all(line.as_bytes()).and_then(|_| p.input.flush()).map_err(|e| os_error(&e))
@@ -63,11 +63,11 @@ impl Conn {
                 return Ok(line);
             }
             let left = deadline.saturating_duration_since(Instant::now());
-            let gave_up = || format!("Deskmate Driver gave no answer in {}s", timeout as i64);
+            let gave_up = || format!("Deskmate's driver gave no answer in {}s", timeout as i64);
             if left.is_zero() {
                 return Err(gave_up());
             }
-            let p = self.p.as_mut().ok_or("Deskmate Driver exited")?;
+            let p = self.p.as_mut().ok_or("Deskmate's driver exited")?;
             let mut pfd = libc::pollfd { fd: p.output.as_raw_fd(), events: libc::POLLIN, revents: 0 };
             let ms = left.as_millis().min(i32::MAX as u128).max(1) as i32;
             let r = unsafe { libc::poll(&mut pfd, 1, ms) };
@@ -85,7 +85,7 @@ impl Conn {
             match p.output.read(&mut chunk) {
                 Ok(0) => {
                     if self.buf.is_empty() {
-                        return Err("Deskmate Driver exited".into());
+                        return Err("Deskmate's driver exited".into());
                     }
                     return Ok(std::mem::take(&mut self.buf));
                 }
@@ -183,7 +183,7 @@ impl Driver {
                         } else if !text.is_empty() {
                             text
                         } else {
-                            "Deskmate Driver refused".into()
+                            "Deskmate's driver refused".into()
                         };
                         return (None, Some(why));
                     }
@@ -196,7 +196,7 @@ impl Driver {
                 }
             }
         }
-        (None, Some(format!("Can't reach Deskmate Driver: {}", err)))
+        (None, Some(format!("Can't reach Deskmate's driver: {}", err)))
     }
 }
 
@@ -276,9 +276,9 @@ mod tests {
 
     #[test]
     fn says_when_the_driver_is_missing() {
-        let d = Driver::new(spawn_starter("/nonexistent/deskmate-driver".into()));
+        let d = Driver::new(spawn_starter("/nonexistent/deskmate".into()));
         let (sc, err) = d.call("list_windows", Map::new(), 1.0);
         assert!(sc.is_none());
-        assert_eq!(err.unwrap(), "Can't reach Deskmate Driver: [Errno 2] No such file or directory: '/nonexistent/deskmate-driver'");
+        assert_eq!(err.unwrap(), "Can't reach Deskmate's driver: [Errno 2] No such file or directory: '/nonexistent/deskmate'");
     }
 }

@@ -1,4 +1,4 @@
-//! Deskmate Driver's daemon sockets (line-delimited JSON): the person's own connection
+//! Our driver's daemon sockets (line-delimited JSON): the person's own connection
 //! (control_state, agent_windows and the human_* methods) and the read-only cursor feed. Neither
 //! names a session: the daemon gives the person's connection a session of its own and marks every
 //! call human-origin, so no agent cursor is drawn for it and the feed never shows it.

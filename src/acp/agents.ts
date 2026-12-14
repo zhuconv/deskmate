@@ -50,7 +50,7 @@ const LAUNCHER = [
   "await import(pathToFileURL(adapter).href);",
 ].join("\n");
 
-/** The agent's PATH: the app's deskmate-driver first (when there is one), then where the adapters and CLIs live. */
+/** The agent's PATH: the app's `deskmate` command first (when there is one), then where the adapters and CLIs live. */
 function agentPath(shimDir: string | null): string {
   const h = home();
   return [...(shimDir ? [shimDir] : []), agentsDir(), "/opt/homebrew/opt/node@24/bin", `${h}/.local/bin`, "/opt/homebrew/bin",
@@ -61,7 +61,7 @@ function throughNode(adapter: string, env: Record<string, string>): Launch {
   return fromHome(nodePath(), ["--input-type=module", "-e", LAUNCHER, adapter, JSON.stringify(env)]);
 }
 
-/** How to start an agent of this kind; null when it can't run here. `shimDir` holds the app's `deskmate-driver`. */
+/** How to start an agent of this kind; null when it can't run here. `shimDir` holds the app's `deskmate` command. */
 export function launchOf(kind: AgentKind, shimDir: string | null = null): Launch | null {
   const adapters = `${agentsDir()}/node_modules/@agentclientprotocol`;
   switch (kind) {
@@ -79,7 +79,7 @@ export function launchOf(kind: AgentKind, shimDir: string | null = null): Launch
         PATH: agentPath(shimDir),
         CODEX_PATH: "/opt/homebrew/bin/codex",
         // Without this codex-acp drops a session's MCP server whose name the user's config.toml already uses,
-        // and Codex would keep the deskmate-driver it names there.
+        // and Codex would keep the deskmate driver it names there.
         DISABLE_MCP_CONFIG_FILTERING: "true",
       });
     case "agy":
@@ -97,11 +97,11 @@ export function offeredKinds(): AgentKind[] {
   return process.env.DESKMATE_FAKE_AGENT ? ["test", ...kinds] : kinds;
 }
 
-/** Deskmate Driver: our fork of trycua/cua's cua-driver (cursor feed, takeover, a watched window's cursor kept in
- * sight, no virtual displays), installed by the fork's libs/cua-driver/deskmate/install.sh as DeskmateDriver.app.
- * Its daemon runs inside that app, so macOS asks for and keeps its permissions under "Deskmate Driver", not under
- * a terminal. */
-export const DESKMATE_DRIVER_PATH = "/Applications/DeskmateDriver.app/Contents/MacOS/deskmate-driver";
+/** Our driver: our fork of trycua/cua's cua-driver (cursor feed, takeover, a watched window's cursor kept in
+ * sight, no virtual displays), installed by the fork's libs/cua-driver/deskmate/install.sh as
+ * ~/.deskmate-driver/Deskmate.app, with this app's name and icon. Its daemon runs inside that app, so macOS asks for
+ * and keeps its permissions under "Deskmate", not under a terminal. Agents know it as `deskmate`. */
+export const deskmateDriverPath = () => `${home()}/.deskmate-driver/Deskmate.app/Contents/MacOS/deskmate`;
 const DRIVER_ENV = [
   { name: "DO_NOT_TRACK", value: "1" },
   { name: "CUA_DRIVER_RS_TELEMETRY_ENABLED", value: "false" },
@@ -109,14 +109,16 @@ const DRIVER_ENV = [
 
 let driverCheck: { at: number; ready: boolean } | null = null;
 
-/** Whether DeskmateDriver.app is installed with Accessibility and Screen Recording on (asked at most once a minute). */
+/** Whether our driver is installed with Accessibility and Screen Recording on (asked at most once a minute). */
 async function deskmateDriverReady(): Promise<boolean> {
   if (driverCheck && Date.now() - driverCheck.at < 60_000) return driverCheck.ready;
   let ready = false;
   try {
-    // No stat() first: the app may run the driver but not read /Applications, so a stat always failed and the
-    // tasks silently kept the agent's stock driver (12-09). A driver that isn't installed fails to run instead.
-    const out = await run(DESKMATE_DRIVER_PATH, ["permissions", "status", "--json"], { timeoutMs: 15_000 });
+    // No stat() first: the app may run the driver but not read its folder, so a stat always failed and the tasks
+    // silently kept the agent's stock driver (12-09). A driver that isn't installed fails to run instead. NSH lets
+    // the app run a program in the home folder only through /usr/bin/env.
+    const probe = fromHome(deskmateDriverPath(), ["permissions", "status", "--json"]);
+    const out = await run(probe.command, probe.args, { timeoutMs: 15_000 });
     const status = JSON.parse(out.stdout) as { accessibility?: unknown; screen_recording?: unknown };
     ready = status.accessibility === true && status.screen_recording === true;
   } catch {
@@ -126,13 +128,13 @@ async function deskmateDriverReady(): Promise<boolean> {
   return ready;
 }
 
-/** Deskmate Driver for the app's tasks, or null to leave the agent the driver it has: when DeskmateDriver.app
- * isn't installed, still lacks a permission, or DESKMATE_DRIVER=0 says not to. Without a flag, `mcp` proxies to
+/** Our driver for the app's tasks, or null to leave the agent the driver it has: when it isn't installed, still
+ * lacks a permission, or DESKMATE_DRIVER=0 says not to. Without a flag, `mcp` proxies to
  * the app's daemon and starts it inside the app when it isn't running. */
 export async function deskmateDriver(tag: string | null = null): Promise<McpServer | null> {
   if (process.env.DESKMATE_DRIVER === "0" || !(await deskmateDriverReady())) return null;
   const env = process.env.DESKMATE_KEEP_VISIBLE === "0" ? DRIVER_ENV : [...DRIVER_ENV, KEEP_VISIBLE];
-  return { name: "deskmate-driver", command: DESKMATE_DRIVER_PATH, args: ["mcp"],
+  return { name: "deskmate", command: deskmateDriverPath(), args: ["mcp"],
     env: tag ? [...env, { name: SESSION_TAG, value: tag }] : env };
 }
 
@@ -148,12 +150,12 @@ const KEEP_VISIBLE = { name: "DESKMATE_DRIVER_KEEP_VISIBLE", value: "fill" };
 
 /** Tools Claude may not use in the app's tasks. The driver's agent_display adds a display macOS treats as a
  * real one: the person's Dock, menu bar and shortcuts can move onto it, out of sight (12-09, the Anarlog
- * test). Deskmate Driver itself refuses to add one unless it was started with DESKMATE_DRIVER_AGENT_DISPLAY=1,
+ * test). Our driver itself refuses to add one unless it was started with DESKMATE_DRIVER_AGENT_DISPLAY=1,
  * which also stops a call from inside run_script. */
-export const CLAUDE_DISALLOWED = ["mcp__deskmate-driver__agent_display", "Bash(deskmate-driver call agent_display:*)"];
+export const CLAUDE_DISALLOWED = ["mcp__deskmate__agent_display", "Bash(deskmate call agent_display:*)"];
 
 /** Claude's own setup in the app's tasks, beside our driver, as cua-driver-bench sets up its agent
- * (libs/cua-driver-bench RUNNER.md): of its built-in tools only Skill, Read (the deskmate-driver skill's files only,
+ * (libs/cua-driver-bench RUNNER.md): of its built-in tools only Skill, Read (the deskmate skill's files only,
  * see ensureClaudeWorkspace) and ToolSearch, which loads the driver's tools (they're deferred), plus
  * AskUserQuestion: the adapter sends its questions to the app as a form (the app says it shows forms), for the person
  * to answer before a step that can't be undone. Of the settings only the work folder's, which hold that skill and
@@ -179,7 +181,7 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 export function claudeSystemPrompt(now = new Date()): string {
   const today = `${DAYS[now.getDay()]}, ${MONTHS[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`;
   return [
-    "You are a computer-use agent. You work on the user's Mac through the deskmate-driver tools, in the background, "
+    "You are a computer-use agent. You work on the user's Mac through the deskmate tools, in the background, "
       + `while the user goes on using the same Mac. Today is ${today}.`,
     "- Operate only the apps the task names. Stay in the background: don't bring windows to the front, take over the "
       + "mouse or keyboard, or move or resize windows unless the task asks for it.",
@@ -244,7 +246,7 @@ export function appendedPrompt(kind: AgentKind): string {
 export const QUESTION_IN: Record<AgentKind, QuestionIn> = { claude: "message", codex: "title", agy: "title", test: "message" };
 
 /** Where our driver's install keeps the skill pack of the build it installed (the fork's deskmate/install.sh). */
-const driverSkill = () => `${home()}/.deskmate-driver/packages/current/Skills/deskmate-driver`;
+const driverSkill = () => `${home()}/.deskmate-driver/packages/current/Skills/deskmate`;
 
 /** A PreToolUse hook for Read: it may open the work folder's skills only, as cua-driver-bench's agent may read
  * only its skill folder (there a permission mode that refuses whatever isn't allowed does it; ours asks the
@@ -261,7 +263,7 @@ const skills = real(resolve(cwd, ".claude/skills"));
 const asked = real(resolve(cwd, String(input.tool_input?.file_path ?? "")));
 if (asked !== skills && !asked.startsWith(skills + sep)) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
-    permissionDecisionReason: "In Deskmate tasks, Read opens only the deskmate-driver skill's files (.claude/skills/).",
+    permissionDecisionReason: "In Deskmate tasks, Read opens only the deskmate skill's files (.claude/skills/).",
   } }));
 }
 `;
@@ -286,7 +288,7 @@ async function ensureClaudeWorkspace(cwd: string) {
   await writeFile(hook, READ_SKILLS_ONLY);
   const settings = { hooks: { PreToolUse: [{ matcher: "Read", hooks: [{ type: "command", command: `"${nodePath()}" "${hook}"` }] }] } };
   await writeFile(`${dir}/settings.json`, `${JSON.stringify(settings, null, 2)}\n`);
-  const copy = fromHome(nodePath(), ["-e", COPY_SKILL, driverSkill(), `${dir}/skills`, "deskmate-driver"]);
+  const copy = fromHome(nodePath(), ["-e", COPY_SKILL, driverSkill(), `${dir}/skills`, "deskmate"]);
   await run(copy.command, copy.args, { timeoutMs: 15_000 }).catch(() => null);
 }
 
@@ -299,13 +301,13 @@ export async function sessionParams(kind: AgentKind, cwd: string, tag: string | 
   // agy keeps the driver its own config names; it takes an appended prompt under its own _meta key (the ACP
   // systemPrompt field it ignores).
   if (kind === "agy") return { cwd, mcpServers: [], _meta: { antigravity: { systemPrompt: { append: appendedPrompt(kind) } } } };
-  // Codex: Deskmate Driver takes the place of the config.toml entry of the same name (deskmate-driver), for this
-  // session only; an entry under another name, such as cua-driver, stays beside it. Without it the agent keeps its
+  // Codex: our driver takes the place of the config.toml entry of the same name (deskmate), for this session
+  // only; an entry under another name, such as cua-driver, stays beside it. Without it the agent keeps its
   // own config, with the driver it names.
   if (kind === "codex") return { cwd, mcpServers: driver ? [driver] : [], systemPrompt: append(appendedPrompt(kind)) };
   if (kind === "test") return { cwd, mcpServers: [] };
   if (!driver) return { cwd, mcpServers: [], systemPrompt: append(appendedPrompt(kind)), _meta: { claudeCode: { options: claude } } };
-  // Claude with Deskmate Driver as its only MCP server: the app's own system prompt and setup.
+  // Claude with our driver as its only MCP server: the app's own system prompt and setup.
   await ensureClaudeWorkspace(cwd);
   return {
     cwd,
@@ -315,23 +317,24 @@ export async function sessionParams(kind: AgentKind, cwd: string, tag: string | 
   };
 }
 
-/** A `deskmate-driver` for the agents' PATH that runs our driver, so an agent that follows the skill's shell route
- * (`deskmate-driver call …`) reaches the same daemon as its MCP calls, even where the person's own PATH has no
- * deskmate-driver. Returns its folder, or null when the tasks don't get our driver (the agents keep the driver they
+/** A `deskmate` for the agents' PATH that runs our driver, so an agent that follows the skill's shell route
+ * (`deskmate call …`) reaches the same daemon as its MCP calls, even where the person's own PATH has no
+ * `deskmate`. Returns its folder, or null when the tasks don't get our driver (the agents keep the driver they
  * have). */
 export async function ensureDriverShim(): Promise<string | null> {
   if (!(await deskmateDriver())) return null;
   const dir = `${supportDir()}/bin`;
-  const path = `${dir}/deskmate-driver`;
+  const path = `${dir}/deskmate`;
   const script = [
     "#!/bin/sh",
-    "# Deskmate: the deskmate-driver its agents call, sent to the driver the app gives their tasks.",
-    `exec '${DESKMATE_DRIVER_PATH}' "$@"`,
+    "# Deskmate: the deskmate command its agents call, sent to the driver the app gives their tasks.",
+    `exec '${deskmateDriverPath()}' "$@"`,
     "",
   ].join("\n");
   await mkdir(dir, { recursive: true });
-  // Versions before Deskmate Driver put a cua-driver here, which would still come first on the agents' PATH.
+  // Earlier versions put a cua-driver or deskmate-driver here, which would still come first on the agents' PATH.
   await unlink(`${dir}/cua-driver`).catch(() => {});
+  await unlink(`${dir}/deskmate-driver`).catch(() => {});
   let current = "";
   try {
     current = await readFile(path, "utf8");

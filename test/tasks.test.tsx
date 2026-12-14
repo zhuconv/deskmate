@@ -208,7 +208,7 @@ withAgent("lists the task once: not again under Terminal sessions, where the bac
       [`GET ${BASE}api/state*`]: () => ({ body: { now: NOW, selected: null, view: null, cursor: null, control: null,
         agents: [agent("test-fake-session", "Test · the task again"), agent("claude-elsewhere", "Claude · Tidy up Downloads"),
           // The driver's own list has the session the fake agent named in its calls.
-          agent("feed-deskmate-driver-7", "deskmate-driver · expense-form")] } }),
+          agent("feed-deskmate-driver-7", "Agent · expense-form")] } }),
       [`GET ${BASE}api/chat*`]: { body: { agent: null, items: [], next: 0, live: null, live_sig: "", now: NOW }, delay: 8000 },
       [`GET ${BASE}api/window*`]: { body: { window: WINDOW, error: null } },
     },
@@ -222,7 +222,7 @@ withAgent("lists the task once: not again under Terminal sessions, where the bac
   const texts = app.texts();
   expect(has(texts, "Tidy up Downloads")).toBe(true);
   expect(has(texts, "the task again")).toBe(false);
-  expect(has(texts, "deskmate-driver · expense-form")).toBe(false);
+  expect(has(texts, "Agent · expense-form")).toBe(false);
   await app.press("text:Deny");
 });
 

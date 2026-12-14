@@ -30,8 +30,7 @@
     "process": {
       "execute": [
         "/usr/bin/env",
-        "/bin/chmod",
-        "/Applications/DeskmateDriver.app/Contents/MacOS/deskmate-driver"
+        "/bin/chmod"
       ],
       "env": [
         "DESKMATE_PORT",

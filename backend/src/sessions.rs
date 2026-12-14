@@ -487,7 +487,7 @@ fn label_of(app: &App, a: &Map) -> (String, &'static str) {
     let kind = if a.at("agent").truthy() { text_of(a.at("agent")) } else { "agent".to_string() };
     let name = agent_name(&kind).map(String::from).unwrap_or_else(|| kind.clone());
     if a.at("feed_only").truthy() {
-        return (format!("deskmate-driver · {}", if session.is_empty() { "unnamed session" } else { &session }), color);
+        return (format!("Agent · {}", if session.is_empty() { "unnamed session" } else { &session }), color);
     }
     if kind == "claude" {
         if let Some(cs) = claude_session(app, a.at("agent_pid")) {
@@ -711,7 +711,7 @@ pub fn pick(app: &App, want: Option<&str>) -> (Arc<Vec<Map>>, Option<Map>) {
 fn actions_note(a: &Map) -> Map {
     let text = if a.at("feed_only").truthy() {
         "This cursor doesn't belong to a Claude, Codex or agy session on this Mac, so its conversation and thinking \
-         can't be shown. Below are the actions it took through Deskmate Driver"
+         can't be shown. Below are the actions it took in your apps"
             .to_string()
     } else {
         let name = a.at("agent").as_str().and_then(agent_name).unwrap_or("this agent");

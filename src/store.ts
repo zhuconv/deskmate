@@ -41,10 +41,10 @@ const clock = signal(Date.now() / 1000);
  * and lists them as `<agent>-<session id>`, which would show each task a second time under Terminal sessions. */
 export const agentList = computed(() => {
   const own = new Set(taskList().map((t) => `${t.kind}-${t.agentSession()}`));
-  // The driver lists the session a task's agent named too ("deskmate-driver · <label>"): that is the task again.
+  // The driver lists the session a task's agent named too ("Agent · <label>"): that is the task again.
   // A hot update keeps the tasks made before it, which have no driverSessions.
   const ownDriver = new Set(taskList().flatMap((t) => (t.driverSessions?.() ?? [])
-    .map((label) => `deskmate-driver · ${label}`)));
+    .map((label) => `Agent · ${label}`)));
   return agents().filter((a) => !own.has(a.id) && !(a.id.startsWith("feed-") && ownDriver.has(a.label)));
 });
 export const currentSelection = () => selection();
@@ -97,7 +97,7 @@ export function windowOfKey(key: string): AgentWindow | null {
   return w ? { pid: w.pid, windowId: w.window_id } : null;
 }
 
-/** The person holds the window of the server's session on show (through Deskmate Driver). */
+/** The person holds the window of the server's session on show (through our driver). */
 export const serverHeld = () => control()?.held?.state === "person";
 
 /** The windows agents work in, for the watch bar: the tasks this app started, then the backend's sessions. An
@@ -347,7 +347,7 @@ export async function takeOver(action: api.ControlAction) {
 const holds = signal<api.Held[]>([]);
 let holdsBusy = false;
 
-/** What Deskmate Driver says of window (pid, windowId): the person is being asked whether they take it over
+/** What our driver says of window (pid, windowId): the person is being asked whether they take it over
  * (`asking`), holds it, or was handed it. */
 export function heldOn(pid: number, windowId: number): api.Held | null {
   return holds().find((h) => h.pid === pid && h.window_id === windowId) ?? null;
@@ -374,7 +374,7 @@ async function pollHolds() {
   holdsBusy = false;
 }
 
-/** Acts on a window Deskmate Driver holds or asks about: the person's answer to "Are you taking over?" (yes is
+/** Acts on a window our driver holds or asks about: the person's answer to "Are you taking over?" (yes is
  * `take`, `continue` lets the agent go on now), or their hand-back (`release`). An app task takes over and hands back
  * with its own Take over and Resume agent, which do this too. */
 export async function actOnHeld(h: api.Held, action: api.ControlAction) {

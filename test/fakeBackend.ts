@@ -11,7 +11,7 @@ export const NOW = 1_800_000_000;
 // The window the fake agent looks at (pid 4242, window 7).
 export const WINDOW = { pid: 4242, window_id: 7, app: "Expenses", title: "", bounds: { x: 100, y: 80, width: 800, height: 500 }, on_screen: true };
 
-/** Deskmate Driver's word on the agent's window, as the backend reports it: the person used it while the agent
+/** Our driver's word on the agent's window, as the backend reports it: the person used it while the agent
  * worked (`asking`), or holds it (`holder`, after Take over). Tests set `asking`; the app's control calls change both. */
 export const driver = { asking: false, holder: null as string | null, agents: [] as { ns: string; tag: string; pid: number; window_id: number; idle_ms: number }[],
   /** Why Watch's raise fails, as the backend says it (null: it works). */

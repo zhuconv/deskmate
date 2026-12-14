@@ -1,12 +1,12 @@
 //! `deskmate-backend tap [command args…]`: an MCP server command for an agent that runs the driver
-//! (`deskmate-driver mcp` unless given another command) and passes stdio through unchanged. On the
+//! (`deskmate mcp`, our driver, unless given another command) and passes stdio through unchanged. On the
 //! side it keeps ~/Library/Caches/deskmate/agents/<tap pid>.json, which this service reads (see
 //! sessions.rs): which agent process it serves, the window its latest tool call aimed at, and its
 //! latest actions, never the text the agent types. A file it can't write never stops the
 //! connection. It exits when either side closes, with the command's status; the file stays, marked
 //! ended, until this service deletes it ten minutes later.
 
-use crate::app::{lock, Paths, DRIVER};
+use crate::app::{driver, lock, Paths};
 use crate::json::{dumps, parse_bytes, same_value, Map, Value};
 use crate::labels::{describe, quiet, window_of};
 use crate::obj;
@@ -42,7 +42,7 @@ extern "C" fn forward(sig: libc::c_int) {
 
 /// The tap on this process's own stdio, its file in `home`'s cache.
 pub fn main(home: &str, args: &[String]) -> i32 {
-    let command = if args.is_empty() { vec![DRIVER.to_string(), "mcp".to_string()] } else { args.to_vec() };
+    let command = if args.is_empty() { vec![driver(home), "mcp".to_string()] } else { args.to_vec() };
     let file = PathBuf::from(format!("{}/{}.json", Paths::new(home).state_dir, std::process::id()));
     run(&command, std::io::stdin(), std::io::stdout(), Some(file), true, GRACE)
 }
@@ -451,7 +451,7 @@ mod tests {
 
     #[test]
     fn says_when_the_command_cannot_start() {
-        let code = run(&["/nonexistent/deskmate-driver".into(), "mcp".into()], Cursor::new(Vec::new()), Seen::default(), None, false, QUICK);
+        let code = run(&["/nonexistent/deskmate".into(), "mcp".into()], Cursor::new(Vec::new()), Seen::default(), None, false, QUICK);
         assert_eq!(code, 127);
     }
 }

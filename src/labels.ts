@@ -34,9 +34,9 @@ const ROLE_WORDS: Record<string, string> = {
 };
 
 const TYPING = new Set(["type_text", "set_value", "browser_type", "clipboard_write"]);
-/** A driver tool's MCP name: Deskmate Driver's, or cua-driver's as terminal sessions may still call it (Codex writes
- * `_` for `-`). */
-const DRIVER_TOOL = /^mcp__(?:deskmate|cua)[-_]driver__(.+)$/;
+/** A driver tool's MCP name: ours (`deskmate`, `deskmate-driver` before 0.1.3), or cua-driver's as terminal sessions
+ * may still call it (Codex writes `_` for `-`). */
+const DRIVER_TOOL = /^mcp__(?:deskmate|(?:deskmate|cua)[-_]driver)__(.+)$/;
 const TREE_ROW = /\[(\d+)\] (AX\w+)(?: "([^"\n]*)"| \(([^)\n]*)\))?/g;
 const SNAPSHOT = /"snapshot_id"\s*:\s*"(s[0-9a-f]+)"/;
 const STOPPED = /interrupted|doesn't want to proceed|was cancell?ed|turn was cancell?ed/i;
@@ -158,14 +158,14 @@ export function stepItem(name: string, raw: unknown, time: number, names: Names,
   return { role: "tool", cua: false, name: short, tip, what: `${verb} ${oneLine(what, 90)}`.trim() || short, time };
 }
 
-// `deskmate-driver call <tool> '<json>'` as the driver skill's shell route writes it (`cua-driver call` too, as
-// terminal sessions may still write it).
-const CLI_CALL = /(?:^|[\s;&|(`])(?:[\w./~-]*\/)?(?:deskmate|cua)-driver\s+call\b/g;
+// `deskmate call <tool> '<json>'` as the driver skill's shell route writes it (`deskmate-driver call` and
+// `cua-driver call` too, as earlier and terminal sessions may still write it).
+const CLI_CALL = /(?:^|[\s;&|(`])(?:[\w./~-]*\/)?(?:deskmate|deskmate-driver|cua-driver)\s+call\b/g;
 const CLI_VALUED = new Set(["--socket", "--screenshot-out-file"]);
 
 /** The first driver call a shell command makes, and how many it makes: the step reads as that call. */
 export function driverFromShell(command: string): { tool: string; args: unknown; calls: number } | null {
-  if (!command.includes("-driver")) return null;
+  if (!command.includes("deskmate") && !command.includes("cua-driver")) return null;
   const found = [...command.matchAll(CLI_CALL)];
   if (!found.length) return null;
   let rest = command.slice((found[0].index ?? 0) + found[0][0].length);

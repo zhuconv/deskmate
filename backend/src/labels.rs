@@ -140,11 +140,12 @@ pub fn quiet(tool: &str) -> bool {
     QUIET.iter().any(|p| tool.starts_with(p))
 }
 
-/// The MCP names of a driver's tools: Deskmate Driver's, and cua-driver's, which terminal sessions
-/// may still call (Codex writes `_` for `-`).
-const DRIVER_PREFIXES: [&str; 4] = ["mcp__deskmate-driver__", "mcp__deskmate_driver__", "mcp__cua-driver__", "mcp__cua_driver__"];
+/// The MCP names of a driver's tools: ours (`deskmate`, `deskmate-driver` before 0.1.3), and
+/// cua-driver's, which terminal sessions may still call (Codex writes `_` for `-`).
+const DRIVER_PREFIXES: [&str; 5] =
+    ["mcp__deskmate__", "mcp__deskmate-driver__", "mcp__deskmate_driver__", "mcp__cua-driver__", "mcp__cua_driver__"];
 
-/// `^mcp__(deskmate|cua)[-_]driver__(.+)$`: the driver tool a call names.
+/// `^mcp__(deskmate|(deskmate|cua)[-_]driver)__(.+)$`: the driver tool a call names.
 pub fn driver_tool(name: &str) -> Option<&str> {
     let rest = DRIVER_PREFIXES.iter().find_map(|p| name.strip_prefix(p))?;
     let rest = rest.strip_suffix('\n').unwrap_or(rest);
@@ -790,7 +791,7 @@ fn web_query(body: &str) -> Option<&str> {
     None
 }
 
-/// agy writes some tool-call arguments as JSON text: '"deskmate-driver"' for deskmate-driver.
+/// agy writes some tool-call arguments as JSON text: '"deskmate"' for deskmate.
 pub fn unquote(v: &Value) -> Value {
     if let Value::Str(s) = v {
         if s.starts_with('"') {
@@ -910,7 +911,9 @@ mod tests {
     fn labels_compare_loosely() {
         assert!(same_label(&"Claude  Code-3".into(), &"claude code-3".into()));
         assert!(!same_label(&Value::Null, &Value::Null));
+        assert_eq!(driver_tool("mcp__deskmate__click"), Some("click"));
         assert_eq!(driver_tool("mcp__deskmate-driver__click"), Some("click"));
+        assert_eq!(driver_tool("mcp__deskmate-backend__click"), None);
         assert_eq!(driver_tool("mcp__deskmate_driver__get_window_state"), Some("get_window_state"));
         assert_eq!(driver_tool("mcp__cua_driver__click\n"), Some("click"));
         assert_eq!(driver_tool("mcp__cua-driver__"), None);

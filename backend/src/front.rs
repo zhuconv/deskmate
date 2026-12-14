@@ -147,7 +147,7 @@ unsafe fn double_of(d: CFRef, key: CFRef) -> Option<f64> {
     }
 }
 
-/// Whether `pid` is a driver (Deskmate Driver, or a terminal agent's cua-driver): its agent-cursor
+/// Whether `pid` is a driver (ours, `deskmate`, or a terminal agent's cua-driver): its agent-cursor
 /// overlay is a screen-sized window on the ordinary layer, kept just above the window the agent
 /// works in, so it is never the window in front.
 fn is_driver(pid: Option<i64>, cache: &mut HashMap<i64, bool>) -> bool {
@@ -161,7 +161,7 @@ fn is_driver(pid: Option<i64>, cache: &mut HashMap<i64, bool>) -> bool {
         }
         let yes = executable(pid).map_or(false, |path| {
             let name = path.rsplit('/').next().unwrap_or("");
-            name.starts_with("deskmate-driver") || name.starts_with("cua-driver")
+            name == "deskmate" || name.starts_with("deskmate-driver") || name.starts_with("cua-driver")
         });
         cache.insert(pid, yes);
     }

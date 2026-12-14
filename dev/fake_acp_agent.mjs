@@ -48,8 +48,8 @@ async function stream(sessionId, kind, text, pieces, gapMs, live) {
 
 async function step(sessionId, live, id, tool, args, result, takesMs) {
   update(sessionId, {
-    sessionUpdate: "tool_call", toolCallId: id, title: `mcp__deskmate-driver__${tool}`, kind: "other", status: "pending",
-    rawInput: args, _meta: { claudeCode: { toolName: `mcp__deskmate-driver__${tool}` } },
+    sessionUpdate: "tool_call", toolCallId: id, title: `mcp__deskmate__${tool}`, kind: "other", status: "pending",
+    rawInput: args, _meta: { claudeCode: { toolName: `mcp__deskmate__${tool}` } },
   });
   update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "in_progress" });
   const end = Date.now() + takesMs;
@@ -94,7 +94,7 @@ async function normal(sessionId, text, live) {
   if (live.stop) return;
   const answer = await request("session/request_permission", {
     sessionId,
-    toolCall: { toolCallId: "c2", title: "mcp__deskmate-driver__click", rawInput: { element_token: "s1a2b:4" } },
+    toolCall: { toolCallId: "c2", title: "mcp__deskmate__click", rawInput: { element_token: "s1a2b:4" } },
     options: [
       { optionId: "allow", name: "Allow", kind: "allow_once" },
       { optionId: "always", name: "Always Allow", kind: "allow_always" },
@@ -107,8 +107,8 @@ async function normal(sessionId, text, live) {
     await step(sessionId, live, "c2", "click", { element_token: "s1a2b:4" },
       { ok: true, effect: "unverifiable", hint: "Clicked, but could not confirm the field took focus" }, slow ? 3000 : 400);
   } else {
-    update(sessionId, { sessionUpdate: "tool_call", toolCallId: "c2", title: "mcp__deskmate-driver__click", status: "failed",
-      rawInput: { element_token: "s1a2b:4" }, _meta: { claudeCode: { toolName: "mcp__deskmate-driver__click" } },
+    update(sessionId, { sessionUpdate: "tool_call", toolCallId: "c2", title: "mcp__deskmate__click", status: "failed",
+      rawInput: { element_token: "s1a2b:4" }, _meta: { claudeCode: { toolName: "mcp__deskmate__click" } },
       content: [{ type: "content", content: { type: "text", text: "The user doesn't want to proceed with this tool use." } }] });
   }
   if (live.stop) return;
@@ -140,7 +140,7 @@ async function stress(sessionId, live) {
       const tool = steps % 3 === 0 ? "click" : "get_window_state";
       live.message = `m-stress-${steps}`;
       update(sessionId, { sessionUpdate: "tool_call", toolCallId: id, title: tool, status: "in_progress",
-        rawInput: tool === "click" ? { x: i, y: steps } : { pid: 4242, window_id: 7 }, _meta: { claudeCode: { toolName: `mcp__deskmate-driver__${tool}` } } });
+        rawInput: tool === "click" ? { x: i, y: steps } : { pid: 4242, window_id: 7 }, _meta: { claudeCode: { toolName: `mcp__deskmate__${tool}` } } });
       update(sessionId, { sessionUpdate: "tool_call_update", toolCallId: id, status: "completed",
         content: [{ type: "content", content: { type: "text", text: '{"ok":true}' } }] });
     }

@@ -16,11 +16,15 @@ pub const FIRST_ITEMS: usize = 300; // a fresh page gets at most this many conve
 pub const CHAT_WAIT: f64 = 8.0; // a chat request is held this long for new items
 pub const APP_QUIET: f64 = 30.0; // the app's holds are let go after this long without a request
 
-/// The daemons whose cursor feed and takeover methods the service uses: Deskmate Driver's.
+/// The daemons whose cursor feed and takeover methods the service uses: our driver's, whose folders
+/// are named deskmate-driver.
 pub const FEED_NAMESPACES: [&str; 1] = ["deskmate-driver"];
 
-/// Deskmate Driver, for the service's own reads (list_windows) and Watch's bring_to_front.
-pub const DRIVER: &str = "/Applications/DeskmateDriver.app/Contents/MacOS/deskmate-driver";
+/// Our driver (the fork's libs/cua-driver/deskmate/install.sh puts it in `home`, as Deskmate.app),
+/// for the service's own reads (list_windows), Watch's bring_to_front and the tap.
+pub fn driver(home: &str) -> String {
+    format!("{}/.deskmate-driver/Deskmate.app/Contents/MacOS/deskmate", home.trim_end_matches('/'))
+}
 
 /// A lock that a panicking request can't poison for everyone else.
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

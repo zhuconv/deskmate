@@ -13,8 +13,8 @@ test("thoughts, steps and the answer become rows in order, with driver steps in 
   expect(c.items[1]).toMatchObject({ role: "thinking", open: true, title: "First, a look at the window." });
 
   applyUpdate(c, {
-    sessionUpdate: "tool_call", toolCallId: "c1", title: "mcp__deskmate-driver__get_window_state", status: "pending",
-    rawInput: { pid: 1, window_id: 2 }, _meta: { claudeCode: { toolName: "mcp__deskmate-driver__get_window_state" } },
+    sessionUpdate: "tool_call", toolCallId: "c1", title: "mcp__deskmate__get_window_state", status: "pending",
+    rawInput: { pid: 1, window_id: 2 }, _meta: { claudeCode: { toolName: "mcp__deskmate__get_window_state" } },
   }, 3_000);
   expect(c.items[1]).toMatchObject({ open: false, ms: 2_000 }); // from the question (1 s) to the step (3 s)
   expect(liveOf(c, true)).toMatchObject({ phase: "tool", label: "Look at window" });
@@ -27,7 +27,7 @@ test("thoughts, steps and the answer become rows in order, with driver steps in 
   // A click by token reads the element's name from the snapshot the agent read.
   applyUpdate(c, {
     sessionUpdate: "tool_call", toolCallId: "c2", title: "click", status: "in_progress",
-    rawInput: { element_token: "s9:4" }, _meta: { claudeCode: { toolName: "mcp__deskmate-driver__click" } },
+    rawInput: { element_token: "s9:4" }, _meta: { claudeCode: { toolName: "mcp__deskmate__click" } },
   }, 3_500);
   applyUpdate(c, {
     sessionUpdate: "tool_call_update", toolCallId: "c2", status: "completed",
@@ -63,12 +63,12 @@ test("a refused call reads as stopped, a failed one keeps its reason", () => {
   const c = newConversation("/Users/test");
   applyUpdate(c, {
     sessionUpdate: "tool_call", toolCallId: "c1", status: "failed", rawInput: { element_token: "s1:3" },
-    _meta: { claudeCode: { toolName: "mcp__deskmate-driver__click" } },
+    _meta: { claudeCode: { toolName: "mcp__deskmate__click" } },
     content: [{ type: "content", content: text("The user doesn't want to proceed with this tool use.") }],
   }, 0);
   expect(c.items[0]).toMatchObject({ status: "stopped" });
   applyUpdate(c, {
-    sessionUpdate: "tool_call", toolCallId: "c2", status: "in_progress", rawInput: { server: "deskmate-driver", tool: "launch_app", arguments: { app: "Calculator" } },
+    sessionUpdate: "tool_call", toolCallId: "c2", status: "in_progress", rawInput: { server: "deskmate", tool: "launch_app", arguments: { app: "Calculator" } },
   }, 10);
   applyUpdate(c, {
     sessionUpdate: "tool_call_update", toolCallId: "c2", status: "completed", rawOutput: { isError: true, content: [text("app not found")] },
@@ -79,41 +79,46 @@ test("a refused call reads as stopped, a failed one keeps its reason", () => {
 test("an approval names the call from its own arguments when no row opened yet", async () => {
   const { describeCall } = await import("../src/acp/updates");
   const c = newConversation("/Users/test");
-  expect(describeCall(c, { toolCallId: "x", title: "mcp__deskmate-driver__click", rawInput: { x: 10, y: 20 } })).toBe("Click (10, 20)");
-  expect(describeCall(c, { toolCallId: "y", title: "mcp.deskmate-driver.launch_app", rawInput: { app: "Notes" } })).toBe("Open Notes");
-  expect(describeCall(c, { toolCallId: "z", title: "mcp__deskmate-driver__run_steps", rawInput: { steps: [{ tool: "click", args: { x: 80, y: 294 } }] } }))
+  expect(describeCall(c, { toolCallId: "x", title: "mcp__deskmate__click", rawInput: { x: 10, y: 20 } })).toBe("Click (10, 20)");
+  expect(describeCall(c, { toolCallId: "y", title: "mcp.deskmate.launch_app", rawInput: { app: "Notes" } })).toBe("Open Notes");
+  expect(describeCall(c, { toolCallId: "z", title: "mcp__deskmate__run_steps", rawInput: { steps: [{ tool: "click", args: { x: 80, y: 294 } }] } }))
     .toBe("Click (80, 294)");
-  // A terminal session may still call cua-driver.
+  // A terminal session may still call cua-driver, and an earlier task our driver under its old name.
   expect(describeCall(c, { toolCallId: "w", title: "mcp__cua-driver__type_text", rawInput: { text: "a" } })).toBe("Type 1 character");
+  expect(describeCall(c, { toolCallId: "v", title: "mcp__deskmate-driver__click", rawInput: { x: 1, y: 2 } })).toBe("Click (1, 2)");
 });
 
 test("Claude's on-demand tool loading reads as the tools it loads", async () => {
   const { stepItem, Names } = await import("../src/labels");
-  const item = stepItem("ToolSearch", { query: "select:mcp__deskmate-driver__get_screen_size,mcp__deskmate-driver__click" }, 0, new Names(), "/Users/test");
+  const item = stepItem("ToolSearch", { query: "select:mcp__deskmate__get_screen_size,mcp__deskmate__click" }, 0, new Names(), "/Users/test");
   expect(item.what).toBe("Load tools get_screen_size, click");
   expect(stepItem("ToolSearch", { query: "screen size" }, 0, new Names(), "/Users/test").what).toBe("Find tools screen size");
 });
 
-test("a shell command that runs `deskmate-driver call` reads as that call", async () => {
+test("a shell command that runs `deskmate call` reads as that call", async () => {
   const { driverFromShell } = await import("../src/labels");
-  expect(driverFromShell(`deskmate-driver call click '{"pid":844,"x":100,"y":200}'`)).toEqual({ tool: "click", args: { pid: 844, x: 100, y: 200 }, calls: 1 });
-  const quoted = `cd /tmp && ~/.local/bin/deskmate-driver call --socket /x.sock get_window_state "{\\"pid\\":1,\\"window_id\\":2}" --screenshot-out-file s.png`;
+  expect(driverFromShell(`deskmate call click '{"pid":844,"x":100,"y":200}'`)).toEqual({ tool: "click", args: { pid: 844, x: 100, y: 200 }, calls: 1 });
+  const quoted = `cd /tmp && ~/.local/bin/deskmate call --socket /x.sock get_window_state "{\\"pid\\":1,\\"window_id\\":2}" --screenshot-out-file s.png`;
   expect(driverFromShell(quoted)).toEqual({ tool: "get_window_state", args: { pid: 1, window_id: 2 }, calls: 1 });
-  expect(driverFromShell(`deskmate-driver call --text get_guide '{"topic":"overview"}'`)?.tool).toBe("get_guide");
+  expect(driverFromShell(`deskmate call --text get_guide '{"topic":"overview"}'`)?.tool).toBe("get_guide");
   // A terminal session may still call cua-driver.
-  expect(driverFromShell(`deskmate-driver call list_apps; cua-driver call list_windows '{"app":"Anarlog"}'`)).toEqual({ tool: "list_apps", args: {}, calls: 2 });
+  expect(driverFromShell(`deskmate call list_apps; cua-driver call list_windows '{"app":"Anarlog"}'`)).toEqual({ tool: "list_apps", args: {}, calls: 2 });
   expect(driverFromShell(`cua-driver call list_apps`)?.tool).toBe("list_apps");
-  expect(driverFromShell("deskmate-driver --version && deskmate-driver status")).toBe(null);
+  // Our driver's name before 0.1.3, its full path, and commands that only mention deskmate.
+  expect(driverFromShell(`deskmate-driver call list_apps`)?.tool).toBe("list_apps");
+  expect(driverFromShell(`/Users/test/.deskmate-driver/Deskmate.app/Contents/MacOS/deskmate call list_apps`)?.tool).toBe("list_apps");
+  expect(driverFromShell("cd ~/src/deskmate && deskmate-backend tap")).toBe(null);
+  expect(driverFromShell("deskmate --version && deskmate status")).toBe(null);
   expect(driverFromShell("echo hi")).toBe(null);
 });
 
-test("Claude's Bash running deskmate-driver shows as the driver step, with its outcome", () => {
+test("Claude's Bash running deskmate shows as the driver step, with its outcome", () => {
   const c = newConversation("/Users/test");
   addUser(c, "Open Anarlog", 0);
   const bash = { _meta: { claudeCode: { toolName: "Bash" } } };
   applyUpdate(c, { sessionUpdate: "tool_call", toolCallId: "b1", title: "Terminal", kind: "execute", status: "pending", rawInput: {}, ...bash }, 1_000);
   applyUpdate(c, { sessionUpdate: "tool_call_update", toolCallId: "b1", ...bash,
-    rawInput: { command: `deskmate-driver call launch_app '{"app_name":"Anarlog"}' && deskmate-driver call list_windows '{"app":"Anarlog"}'`, description: "Open Anarlog" } }, 1_100);
+    rawInput: { command: `deskmate call launch_app '{"app_name":"Anarlog"}' && deskmate call list_windows '{"app":"Anarlog"}'`, description: "Open Anarlog" } }, 1_100);
   applyUpdate(c, { sessionUpdate: "tool_call_update", toolCallId: "b1", status: "completed",
     content: [{ type: "content", content: { type: "text", text: '```\n{"ok":true,"effect":"unverifiable"}\n```' } }] }, 1_500);
   const step = c.items.find((i) => i.id === "b1");
@@ -122,7 +127,7 @@ test("Claude's Bash running deskmate-driver shows as the driver step, with its o
 });
 
 test("the window a driver call acts on, for Watch", () => {
-  const driver = (tool: string) => `mcp__deskmate-driver__${tool}`;
+  const driver = (tool: string) => `mcp__deskmate__${tool}`;
   expect(windowOf(driver("click"), { pid: 72188, window_id: 1718, element_token: "s1:4" })).toEqual({ pid: 72188, windowId: 1718 });
   // A batch names it once, or in its steps (the last one wins).
   expect(windowOf(driver("run_steps"), { pid: 5, window_id: 6, steps: [{ tool: "scroll", args: { x: 1, y: 2 } }] })).toEqual({ pid: 5, windowId: 6 });
@@ -142,8 +147,8 @@ test("the window a driver call acts on, for Watch", () => {
 test("the conversation follows the agent from window to window", () => {
   const c = newConversation("/Users/test");
   const call = (id: string, args: Record<string, unknown>) => applyUpdate(c, {
-    sessionUpdate: "tool_call", toolCallId: id, title: "mcp__deskmate-driver__click", status: "pending", rawInput: args,
-    _meta: { claudeCode: { toolName: "mcp__deskmate-driver__click" } },
+    sessionUpdate: "tool_call", toolCallId: id, title: "mcp__deskmate__click", status: "pending", rawInput: args,
+    _meta: { claudeCode: { toolName: "mcp__deskmate__click" } },
   }, 1_000);
   expect(c.window).toBe(null);
   call("a", { pid: 10, window_id: 20 });

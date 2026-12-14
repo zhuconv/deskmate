@@ -330,7 +330,7 @@ pub fn control_action(app: &App, body: &Value) -> Result<Map, Failed> {
         Value::Null => {
             let names: Vec<String> = app.links.iter().filter(|l| l.supported()).map(|l| l.ns.clone()).collect();
             if names.is_empty() {
-                return Ok(obj! { "ok" => false, "error" => "Deskmate Driver isn't running" });
+                return Ok(obj! { "ok" => false, "error" => "No agent is working in your apps now" });
             }
             names
         }

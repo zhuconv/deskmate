@@ -14,7 +14,7 @@ const WINDOW = { pid: 1, window_id: 2, app: "Expenses", title: "Expense report",
 
 // Who holds the window: the person's Take over makes it theirs until they hand it back.
 let held: string | null = null;
-// Deskmate Driver's question after the person used the agent's window: until when it waits for their answer.
+// Our driver's question after the person used the agent's window: until when it waits for their answer.
 let askingUntil: number | null = null;
 
 function heldList() {

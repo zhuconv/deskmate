@@ -1,6 +1,6 @@
 //! Deskmate's backend: tells the Deskmate app which agents are at work in this Mac's apps, where,
 //! and what they say and do (their conversations, read from the agents' own logs), and carries
-//! the person's Watch, Take over and hand-back to Deskmate Driver's daemon.
+//! the person's Watch, Take over and hand-back to our driver's daemon.
 //!
 //!     deskmate-backend [--log FILE]
 //!     deskmate-backend tap [command args…]
@@ -28,7 +28,7 @@ mod util;
 #[cfg(test)]
 mod tests;
 
-use app::{App, Config, DRIVER, FEED_NAMESPACES};
+use app::{App, Config, FEED_NAMESPACES};
 use std::net::TcpListener;
 use std::sync::Arc;
 
@@ -102,7 +102,7 @@ fn main() {
         }
     };
     let app = Arc::new(App::new(Config {
-        driver: driver::spawn_starter(DRIVER.to_string()),
+        driver: driver::spawn_starter(app::driver(&home)),
         home,
         port,
         token: token.clone(),

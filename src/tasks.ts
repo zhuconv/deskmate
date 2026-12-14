@@ -56,7 +56,7 @@ export class Task {
   readonly activeAt = signal(Date.now() / 1000);
   /** The window the agent works in (its latest driver call's). */
   readonly window = signal<AgentWindow | null>(null);
-  /** This task's tag on its agent's driver connection: Deskmate Driver reports where the agent works under it,
+  /** This task's tag on its agent's driver connection: our driver reports where the agent works under it,
    * and ends its turn there by it. Tasks from before a hot update have none. */
   readonly tag = `deskmate-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   /** The driver sessions its agent named: the backend lists them under Terminal sessions as well. */
@@ -250,7 +250,7 @@ export class Task {
 
   private async connect() {
     const cwd = await ensureWorkDir();
-    // The app's deskmate-driver goes first on the agent's PATH (not for the scripted test agent).
+    // The app's `deskmate` command goes first on the agent's PATH (not for the scripted test agent).
     const shimDir = this.kind === "test" ? null : await ensureDriverShim().catch(() => null);
     const launch = launchOf(this.kind, shimDir);
     if (!launch) throw new Error(`${this.agentName} isn't installed on this Mac`);
@@ -415,7 +415,7 @@ export class Task {
     if (this.tag) void agentDone(this.tag).catch(() => {});
   }
 
-  /** Where Deskmate Driver saw this task's agent work last, by its tag: the window of an agent that works
+  /** Where our driver saw this task's agent work last, by its tag: the window of an agent that works
    * through scripts, which name no window, and the latest one whatever it calls. */
   driverSaw(agents: DriverAgent[]) {
     const tag = this.tag;

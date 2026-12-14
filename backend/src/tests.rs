@@ -226,7 +226,7 @@ fn claude_transcript_items() {
         obj! { "type" => "assistant", "timestamp" => t("05.000"), "message" => obj! { "content" => vec![
             Value::Object(obj! { "type" => "thinking", "thinking" => "I should open Notes first. Then type." }),
             Value::Object(obj! { "type" => "text", "text" => "Opening Notes." }),
-            Value::Object(obj! { "type" => "tool_use", "id" => "tu1", "name" => "mcp__deskmate-driver__get_window_state", "input" => obj! { "pid" => 501i64, "window_id" => 77i64 } }),
+            Value::Object(obj! { "type" => "tool_use", "id" => "tu1", "name" => "mcp__deskmate__get_window_state", "input" => obj! { "pid" => 501i64, "window_id" => 77i64 } }),
         ] } },
         obj! { "type" => "user", "timestamp" => t("07.000"), "message" => obj! { "content" => vec![Value::Object(obj! {
             "type" => "tool_result", "tool_use_id" => "tu1",
@@ -307,7 +307,7 @@ fn agy_transcript_items() {
         obj! { "type" => "USER_INPUT", "created_at" => t("00"), "content" => "<USER_REQUEST>Open Safari</USER_REQUEST>\n<meta/>" },
         obj! { "type" => "PLANNER_RESPONSE", "created_at" => t("03"), "thinking" => "Let me open it.", "content" => "",
             "tool_calls" => vec![Value::Object(obj! { "name" => "call_mcp_tool", "args" => obj! {
-                "ServerName" => "\"deskmate-driver\"", "ToolName" => "launch_app", "Arguments" => "{\"app\": \"Safari\"}" } }),
+                "ServerName" => "\"deskmate\"", "ToolName" => "launch_app", "Arguments" => "{\"app\": \"Safari\"}" } }),
                 Value::Object(obj! { "name" => "view_file", "args" => obj! { "Path" => "/Users/me/a/b/c.txt" } })] },
         obj! { "type" => "GENERIC", "created_at" => t("04"), "status" => "DONE",
             "content" => "Created At: 2026-12-13T05:00:03-05:00\nCompleted At: 2026-12-13T05:00:04-05:00\n{\"ok\": true}" },
@@ -546,7 +546,7 @@ fn cursor_feed_against_a_fake_daemon() {
     let s = crate::api::state_payload(&app, None);
     let a = &s.at("agents").as_array().unwrap()[0];
     assert_eq!(a.get("id").as_str(), Some("feed-a-1"));
-    assert_eq!(a.get("label").as_str(), Some("deskmate-driver · agent-9"));
+    assert_eq!(a.get("label").as_str(), Some("Agent · agent-9"));
     assert_eq!(a.get("color").as_str(), Some("#3b82f6"));
     assert_eq!(a.get("window"), &Value::Object(obj! { "pid" => 501i64, "window_id" => 77i64 }));
     assert_eq!(calls.lock().unwrap()[0], ("list_windows".to_string(), Value::Object(Map::new())));
@@ -654,7 +654,7 @@ fn http_checks() {
     let (code, body) = http(port, "GET", &format!("{}/api/chat?since=abc", tok), "", "");
     assert_eq!((code, body.as_str()), (500, r#"{"error": "invalid literal for int() with base 10: 'abc'"}"#));
     let r = post_json(port, "api/control", r#"{"pid": 1, "window_id": 2, "action": "take"}"#);
-    assert_eq!(r, Value::Object(obj! { "ok" => false, "error" => "Deskmate Driver isn't running" }));
+    assert_eq!(r, Value::Object(obj! { "ok" => false, "error" => "No agent is working in your apps now" }));
     // The front window's long poll: at once for an old seq, held for the current one.
     let f = get_json(port, "api/front?after=-1&wait=8");
     assert_eq!(dumps(&f), r#"{"pid": null, "window_id": null, "bounds": null, "seq": 0}"#);
