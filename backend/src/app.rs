@@ -16,8 +16,11 @@ pub const FIRST_ITEMS: usize = 300; // a fresh page gets at most this many conve
 pub const CHAT_WAIT: f64 = 8.0; // a chat request is held this long for new items
 pub const APP_QUIET: f64 = 30.0; // the app's holds are let go after this long without a request
 
-/// The daemons whose cursor feed and takeover methods the service uses.
-pub const FEED_NAMESPACES: [&str; 2] = ["cua-driver-local", "cua-driver"];
+/// The daemons whose cursor feed and takeover methods the service uses: Deskmate Driver's.
+pub const FEED_NAMESPACES: [&str; 1] = ["deskmate-driver"];
+
+/// Deskmate Driver, for the service's own reads (list_windows) and Watch's bring_to_front.
+pub const DRIVER: &str = "/Applications/DeskmateDriver.app/Contents/MacOS/deskmate-driver";
 
 /// A lock that a panicking request can't poison for everyone else.
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -45,7 +48,7 @@ impl Paths {
         Paths {
             state_dir: format!("{}/agents", cache),
             cache,
-            app_transcripts: format!("{}/.claude/projects/{}", home, crate::py::dashed(&app_agents_dir)),
+            app_transcripts: format!("{}/.claude/projects/{}", home, crate::util::dashed(&app_agents_dir)),
             app_agents_dir,
             claude_projects: format!("{}/.claude/projects", home),
             claude_sessions: format!("{}/.claude/sessions", home),
@@ -60,14 +63,13 @@ impl Paths {
 pub struct ActionLog {
     pub items: Vec<Map>,
     pub seen: Vec<(Key, Key, Key)>,
-    pub done: bool,
 }
 
 #[derive(Default)]
 pub struct Caches {
     pub recent: Mutex<(f64, Vec<String>)>,
     pub titles: Mutex<HashMap<String, (u64, Value)>>,
-    pub last_cua: Mutex<HashMap<String, (u64, Option<Map>)>>,
+    pub last_driver_call: Mutex<HashMap<String, (u64, Option<Map>)>>,
     pub rollouts: Mutex<HashMap<(Key, Key), (f64, Option<String>)>>,
     pub started: Mutex<HashMap<Key, (Option<f64>, f64)>>,
     pub agy_paths: Mutex<HashMap<u64, (f64, Option<String>)>>,
@@ -119,7 +121,7 @@ impl App {
             driver: Driver::new(c.driver),
             front: Front::default(),
             keep_ended: c.keep_ended,
-            last_request: Mutex::new(crate::py::now()),
+            last_request: Mutex::new(crate::util::now()),
             app_holds: Mutex::new(Vec::new()),
             caches: Caches::default(),
             port: c.port,
@@ -137,10 +139,10 @@ impl App {
     }
 
     pub fn touch(&self) {
-        *lock(&self.last_request) = crate::py::now();
+        *lock(&self.last_request) = crate::util::now();
     }
 
     pub fn idle_for(&self) -> f64 {
-        crate::py::now() - *lock(&self.last_request)
+        crate::util::now() - *lock(&self.last_request)
     }
 }

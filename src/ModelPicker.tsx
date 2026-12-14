@@ -1,10 +1,9 @@
-// The composer's agent, model and effort picker, as zenius's agent sidebar has it (panel.js: renderPicker, rowsOf,
-// openFly, pickModel). The pick button names the model in use and its effort. Above it opens a search; a bar of
-// model families, one per agent (Claude: Claude Code's models, GPT: Codex's, Gemini: agy's); the open family's
-// newest models, each with the effort it runs with and a ✓ on the one in use; and the efforts in a flyout beside a
-// row. The search keeps the focus: ↑ ↓ move, → opens the efforts and ← closes them, Enter picks, Esc closes, and
-// typing filters. A new task starts on the family picked; a task keeps the agent it started with, and a model
-// picked in it goes to its session, after the running turn when the agent is working.
+// The composer's agent, model and effort picker. The pick button names the model in use and its effort. Above it
+// opens a search; a bar of model families, one per agent (Claude: Claude Code's models, GPT: Codex's, Gemini: agy's);
+// the open family's newest models, each with the effort it runs with and a ✓ on the one in use; and the efforts in a
+// flyout beside a row. The search keeps the focus: ↑ ↓ move, → opens the efforts and ← closes them, Enter picks, Esc
+// closes, and typing filters. A new task starts on the family picked; a task keeps the agent it started with, and a
+// model picked in it goes to its session, after the running turn when the agent is working.
 import { computed, effect, keymap, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
 import { Popover } from "nsh/base";
 import { focusPaint, Glyph, sizeToken, space, token, TextLabel, textRecipe } from "./obf/appearance";

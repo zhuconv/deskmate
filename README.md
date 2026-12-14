@@ -3,8 +3,8 @@
 **Hand a task to an AI agent, and keep using your Mac while it works in your apps.**
 
 Deskmate is a Mac app for AI agents that operate other apps. Claude Code, Codex or agy work in your apps' windows
-through [cua-driver](https://github.com/trycua/cua), in the background, without taking your pointer or keyboard. You
-can watch the agent's window, take it over at any time, and the agent asks you before anything it can't undo.
+through Deskmate Driver, in the background, without taking your pointer or keyboard. You can watch the agent's
+window, take it over at any time, and the agent asks you before anything it can't undo.
 
 ![Deskmate following an agent's task: the conversation, the steps it took, and Watch and Take over](docs/deskmate.png)
 
@@ -23,7 +23,7 @@ Early release, for Macs with Apple silicon. Deskmate isn't signed with an Apple 
   exactly what will happen and waits for your answer. Other steps can ask for approval: **Allow**, **Always allow** or
   **Deny**.
 - **Terminal sessions.** Claude Code, Codex and agy sessions you run in a terminal show in the sidebar, view only,
-  while they use cua-driver.
+  while they use Deskmate Driver.
 
 ## Requirements
 
@@ -36,27 +36,31 @@ Early release, for Macs with Apple silicon. Deskmate isn't signed with an Apple 
   | Codex | `brew install --cask codex` | `/opt/homebrew/bin/codex` |
   | agy, Google Antigravity's CLI | Antigravity's installer | `~/.local/bin/agy` |
 
-- For Claude Code and Codex: Node 22.3 or later (`brew install node`) and their ACP adapters, in a folder Deskmate
-  shares with [zenius](https://github.com/zhuconv/zenius):
+- For Claude Code and Codex: Node 22.3 or later (`brew install node`) and their ACP adapters, in Deskmate's own
+  folder:
 
   ```sh
-  mkdir -p ~/.zenius/agents
-  ln -sf "$(command -v node)" ~/.zenius/agents/node
-  npm install --prefix ~/.zenius/agents @agentclientprotocol/claude-agent-acp@0.107.0 @agentclientprotocol/codex-acp@2.6.0
+  mkdir -p ~/.deskmate/agents
+  ln -sf "$(command -v node)" ~/.deskmate/agents/node
+  npm install --prefix ~/.deskmate/agents @agentclientprotocol/claude-agent-acp@0.107.0 @agentclientprotocol/codex-acp@2.6.0
   ```
 
-- The patched cua-driver, `CuaDriverLocal.app`. Agents use it to operate your apps; Watch, Take over and Pause on touch
+- Deskmate Driver, `DeskmateDriver.app`. Agents use it to operate your apps; Watch, Take over and Pause on touch
   need it. Building it needs Rust ([rustup.rs](https://rustup.rs)) and Xcode Command Line Tools
   (`xcode-select --install`):
 
   ```sh
-  git clone https://github.com/zhuconv/cua && cd cua && git checkout 4849a7582
-  libs/cua-driver/scripts/install-local.sh --release
+  git clone https://github.com/zhuconv/cua && cd cua && git checkout 4c371daab
+  libs/cua-driver/deskmate/install.sh --release --require-stable-signing
   ```
 
-  It installs beside any official cua-driver. Turn on Accessibility and Screen Recording for **Cua Driver Local** in
-  System Settings › Privacy & Security. Deskmate gives it to the Claude Code and Codex tasks it starts; agy tasks use
-  the cua-driver in agy's own MCP settings.
+  With `--require-stable-signing` it installs only when it can sign the app with a certificate of yours, so the
+  permissions you grant survive a rebuild; without one, it says how to make one. It installs beside any official
+  cua-driver. Turn on Accessibility and Screen Recording for **Deskmate Driver** in System Settings › Privacy &
+  Security. Deskmate gives it to the Claude Code and Codex tasks it starts; agy tasks use the driver in agy's own MCP
+  settings. For agy's sessions to show their conversations in Deskmate, have that MCP server run Deskmate's tap, which
+  starts Deskmate Driver: the command `~/Library/Application Support/io.github.zhuconv.deskmate/backend/deskmate-backend`
+  (with your home folder spelled out; Deskmate puts the program there when it starts) and the argument `tap`.
 
 ## Install
 
@@ -70,8 +74,9 @@ Early release, for Macs with Apple silicon. Deskmate isn't signed with an Apple 
    Deskmate. Settings (⌘,) shows whether it runs.
 
 To remove Deskmate, quit it and delete `/Applications/Deskmate.app` and
-`~/Library/Application Support/io.github.zhuconv.deskmate`. CuaDriverLocal and `~/.zenius/agents` stay until you
-delete them too.
+`~/Library/Application Support/io.github.zhuconv.deskmate`. Deskmate Driver and `~/.deskmate/agents` stay until you
+remove them too: the driver with `libs/cua-driver/deskmate/uninstall.sh` in its checkout. If agy runs the driver
+through Deskmate's tap, set its MCP server back to `deskmate-driver mcp` first.
 
 ## Use
 
@@ -95,7 +100,7 @@ delete them too.
 flowchart LR
   you([You]) --> app[Deskmate]
   app -->|ACP| agent[Claude Code, Codex, agy]
-  agent -->|MCP| driver[cua-driver]
+  agent -->|MCP| driver[Deskmate Driver]
   driver -->|Accessibility, Screen Recording| apps[Your apps]
   app -->|127.0.0.1| service[Background service]
   service -->|local socket| driver
@@ -103,8 +108,8 @@ flowchart LR
 
 - **Deskmate** starts each agent and talks to it over the [Agent Client Protocol](https://agentclientprotocol.com)
   (ACP): Claude Code through claude-agent-acp, Codex through codex-acp, and agy through its own `agy acp`.
-- **cua-driver** gives the agents tools to read and operate app windows. Deskmate uses a fork,
-  [zhuconv/cua](https://github.com/zhuconv/cua), which adds what Watch, Take over and Pause on touch need: a live
+- **Deskmate Driver** gives the agents tools to read and operate app windows. It is our fork of cua-driver, in
+  [zhuconv/cua](https://github.com/zhuconv/cua), and adds what Watch, Take over and Pause on touch need: a live
   feed of the agent's cursor, handing a window between you and the agent, noticing your clicks in the agent's window,
   and keeping a window drawing behind yours.
 - **The background service** (`backend/`, a small Rust program the app ships and starts) follows the driver's cursor
@@ -116,7 +121,8 @@ flowchart LR
 - Deskmate and its background service talk only to programs on your Mac: over 127.0.0.1 and the driver's local socket.
 - Each agent talks to its own provider (Anthropic, OpenAI or Google), as it does in a terminal. What it reads of your
   windows, screenshots and text, goes there too.
-- Deskmate turns off cua-driver's telemetry for the Claude Code and Codex tasks it starts.
+- Deskmate turns off the telemetry Deskmate Driver keeps from cua-driver, for the Claude Code and Codex tasks it
+  starts.
 
 ## Development
 
@@ -144,16 +150,18 @@ Tests run headless, except those whose first lines say `--target macos`: they op
 | `dev/` | A stand-in background service and a scripted agent, to try the app without agents |
 | `test/`, `e2e/` | Headless tests; tests with real agents or a real window |
 
-## Credits
-
-- [OpenBitFun](https://openbitfun.com): the interface components and design tokens in `src/obf/` (MIT).
-- [Lucide](https://lucide.dev): the icons in `src/obf/` (ISC, some MIT from Feather).
-- [cua-driver](https://github.com/trycua/cua) by Cua AI (MIT): computer use, through the
-  [zhuconv/cua](https://github.com/zhuconv/cua) fork.
-- [zenius](https://github.com/zhuconv/zenius): the agent picker and how a task shows an agent's work follow its sidebar.
-- [NSH](https://nsh.dev) by Longbridge: the app framework.
-
 ## License
 
 MIT, © 2026 zhuconv: see [LICENSE](LICENSE). `src/obf/` keeps OpenBitFun's license ([src/obf/LICENSE](src/obf/LICENSE))
 and Lucide's for its icons ([src/obf/LICENSE-lucide](src/obf/LICENSE-lucide)).
+
+## Acknowledgments
+
+- Deskmate Driver is built on [cua-driver](https://github.com/trycua/cua), from trycua/cua: MIT, © Cua AI, Inc.
+- The interface components and design tokens in `src/obf/` come from [OpenBitFun](https://openbitfun.com): MIT,
+  © 2026 CWing ([src/obf/LICENSE](src/obf/LICENSE)).
+- The icons are [Lucide](https://lucide.dev): ISC, some MIT from Feather
+  ([src/obf/LICENSE-lucide](src/obf/LICENSE-lucide)).
+- The agent picker, and how a task shows an agent's work, follow the sidebar of
+  [zenius](https://github.com/zhuconv/zenius).
+- The app is built with [NSH](https://nsh.dev), by Longbridge.

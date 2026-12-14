@@ -1,4 +1,4 @@
-//! The agent's own log, read the way the zenius sidebar shows its agents.
+//! The agent's own log, read into the items the app shows for its conversation.
 //!
 //! A reader goes through one log in order and keeps what spans its entries: when the entry before
 //! was written (how long a stretch of thinking took), the calls still waiting for their results, the
@@ -9,11 +9,11 @@
 
 use crate::json::{parse_bytes, parse_str, py_str, Map, Value, NULL};
 use crate::labels::{
-    after_task_marker, agy_verb, between, clean_user, cua_outcome, exec_label, short_path, step_item, stopped, texts_of,
-    thought_title, unquote, Names,
+    agy_verb, between, clean_user, driver_outcome, exec_label, short_path, step_item, stopped, texts_of, thought_title,
+    unquote, Names,
 };
 use crate::obj;
-use crate::py::{blank_bytes, first_line, iso_time, iso_time_str, is_space, one_line, strip};
+use crate::util::{blank_bytes, first_line, iso_time, iso_time_str, is_space, one_line, strip};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
@@ -266,7 +266,7 @@ impl Reader {
             for text in &texts {
                 self.names.learn(text);
             }
-            cua_outcome(&texts, is_error)
+            driver_outcome(&texts, is_error)
         } else if is_error {
             let joined = texts.join("\n");
             (if stopped(&joined) { "stopped" } else { "failed" }, one_line(first_line(strip(&joined)), 160))
@@ -344,9 +344,8 @@ impl Reader {
                     return;
                 }
                 match it.get("type").as_str() {
-                    // Raycast runs put the house rules before the task; show the task.
                     Some("UserMessage") => {
-                        sink.push(obj! { "role" => "user", "text" => strip(after_task_marker(&text)), "time" => t });
+                        sink.push(obj! { "role" => "user", "text" => strip(&text), "time" => t });
                     }
                     Some("AgentMessage") => {
                         sink.push(obj! { "role" => "assistant", "text" => text, "time" => t });
@@ -370,8 +369,8 @@ impl Reader {
                         Some(s) => s,
                         None => return,
                     };
-                    let (what, cua) = exec_label(script);
-                    obj! { "role" => "tool", "cua" => cua, "name" => "exec", "what" => what, "time" => t }
+                    let (what, driver) = exec_label(script);
+                    obj! { "role" => "tool", "cua" => driver, "name" => "exec", "what" => what, "time" => t }
                 } else {
                     let args = match body {
                         Value::Str(s) => parse_str(s).unwrap_or(Value::Object(Map::new())),
@@ -381,10 +380,6 @@ impl Reader {
                         Value::Str(s) => s.clone(),
                         n if n.truthy() => return,
                         _ => String::new(),
-                    };
-                    let name = match name.strip_prefix("mcp__cua_driver__") {
-                        Some(rest) => format!("mcp__cua-driver__{}", rest),
-                        None => name,
                     };
                     step_item(&Value::Str(name), &args, t, &self.names, &self.home)
                 };
@@ -414,7 +409,7 @@ impl Reader {
                     for text in &texts {
                         self.names.learn(text);
                     }
-                    cua_outcome(&texts, false)
+                    driver_outcome(&texts, false)
                 } else {
                     ("done", String::new())
                 };
@@ -461,10 +456,9 @@ impl Reader {
         match e.get("type").as_str() {
             Some("USER_INPUT") if !content.is_empty() => {
                 self.running = true;
-                // agy wraps what was typed in <USER_REQUEST> next to metadata and settings notes; Raycast
-                // runs put the house rules before the task. Show the request, and of a Raycast run only the task.
+                // agy wraps what was typed in <USER_REQUEST> next to metadata and settings notes: show the request.
                 let request = between(content, "<USER_REQUEST>", "</USER_REQUEST>").unwrap_or(content);
-                let text = strip(after_task_marker(request));
+                let text = strip(request);
                 if !text.is_empty() {
                     sink.push(obj! { "role" => "user", "text" => text, "time" => t });
                 }
@@ -511,7 +505,7 @@ impl Reader {
                     Some("CANCELED") => self.end(sink, &key, "stopped", "", t, ms),
                     _ if sink.items[at].at("cua").truthy() => {
                         self.names.learn(content);
-                        let (status, detail) = cua_outcome(&[content.to_string()], false);
+                        let (status, detail) = driver_outcome(&[content.to_string()], false);
                         self.end(sink, &key, status, &detail, t, ms);
                     }
                     _ => self.end(sink, &key, "done", "", t, ms),

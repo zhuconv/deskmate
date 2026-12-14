@@ -208,7 +208,7 @@ withAgent("lists the task once: not again under Terminal sessions, where the bac
       [`GET ${BASE}api/state*`]: () => ({ body: { now: NOW, selected: null, view: null, cursor: null, control: null,
         agents: [agent("test-fake-session", "Test · the task again"), agent("claude-elsewhere", "Claude · Tidy up Downloads"),
           // The driver's own list has the session the fake agent named in its calls.
-          agent("feed-cua-driver-local-7", "cua-driver · expense-form")] } }),
+          agent("feed-deskmate-driver-7", "deskmate-driver · expense-form")] } }),
       [`GET ${BASE}api/chat*`]: { body: { agent: null, items: [], next: 0, live: null, live_sig: "", now: NOW }, delay: 8000 },
       [`GET ${BASE}api/window*`]: { body: { window: WINDOW, error: null } },
     },
@@ -222,7 +222,7 @@ withAgent("lists the task once: not again under Terminal sessions, where the bac
   const texts = app.texts();
   expect(has(texts, "Tidy up Downloads")).toBe(true);
   expect(has(texts, "the task again")).toBe(false);
-  expect(has(texts, "cua-driver · expense-form")).toBe(false);
+  expect(has(texts, "deskmate-driver · expense-form")).toBe(false);
   await app.press("text:Deny");
 });
 
@@ -277,7 +277,7 @@ withAgent("asks the person who used the agent's window, and lets the agent go on
   expect(has(app.texts(), "Test agent paused: you used Expenses. It goes on in ")).toBe(true);
   await app.press("id:ask-continue");
   await workingIn(app, 5000);
-  expect(controls(app)).toEqual([{ ns: "cua-driver-local", pid: 4242, window_id: 7, action: "continue" }]);
+  expect(controls(app)).toEqual([{ ns: "deskmate-driver", pid: 4242, window_id: 7, action: "continue" }]);
   // Again, and this time they take over: the turn stops and the driver holds the window for them.
   driver.asking = true;
   await app.waitFor("id:ask-take-over", { timeout: 5000 });
@@ -299,8 +299,8 @@ withAgent("learns the window of an agent that works through scripts from the dri
   const tag = agentDones(app)[0];
   expect(tag.startsWith("deskmate-")).toBe(true);
   // The next turn: the driver saw the task's agent work in the expense form, under that tag.
-  driver.agents = [{ ns: "cua-driver-local", tag, pid: WINDOW.pid, window_id: WINDOW.window_id, idle_ms: 40 },
-    { ns: "cua-driver-local", tag: "deskmate-another-task", pid: 99, window_id: 9, idle_ms: 10 }];
+  driver.agents = [{ ns: "deskmate-driver", tag, pid: WINDOW.pid, window_id: WINDOW.window_id, idle_ms: 40 },
+    { ns: "deskmate-driver", tag: "deskmate-another-task", pid: 99, window_id: 9, idle_ms: 10 }];
   await app.type("id:composer", "Run a script on the expense form, slowly");
   await app.submit("id:composer");
   await workingIn(app);
@@ -308,7 +308,7 @@ withAgent("learns the window of an agent that works through scripts from the dri
   driver.asking = true;
   await app.waitFor("id:ask-continue", { timeout: 5000 });
   await app.press("id:ask-continue");
-  expect(controls(app)).toEqual([{ ns: "cua-driver-local", pid: 4242, window_id: 7, action: "continue" }]);
+  expect(controls(app)).toEqual([{ ns: "deskmate-driver", pid: 4242, window_id: 7, action: "continue" }]);
   await app.waitUntil(() => agentDones(app).length === 2, { timeout: 20000 });
   expect(agentDones(app)[1]).toBe(tag);
 });

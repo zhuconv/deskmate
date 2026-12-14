@@ -1,7 +1,9 @@
 // What an agent's ACP session/update notifications make of a conversation: the rows the transcript shows.
 // Pure: the task feeds it updates and reads `items` back.
 import type { Item, Live, StepStatus } from "../api";
-import { cuaFromShell, cuaOutcome, thoughtTitle, Names, oneLine, stepItem, wasStopped } from "../labels";
+import {
+  driverFromShell, driverOutcome, isDriverTool, thoughtTitle, Names, oneLine, stepItem, wasStopped,
+} from "../labels";
 
 export interface Conversation {
   items: Item[];
@@ -16,16 +18,16 @@ export interface Conversation {
   names: Names;
   /** Since when (s) the agent has shown nothing new: the turn began, or a step ended. */
   quietSince: number;
-  /** The window its latest cua-driver call acted on. */
+  /** The window its latest driver call acted on. */
   window: AgentWindow | null;
-  /** Every window its cua-driver calls named since they were last given back: the driver may have enlarged them. */
+  /** Every window its driver calls named since they were last given back: the driver may have enlarged them. */
   borrowed: AgentWindow[];
-  /** The cua-driver session labels its agent named in its calls: the driver lists those sessions too. */
+  /** The driver session labels its agent named in its calls: the driver lists those sessions too. */
   driverSessions: string[];
   home: string;
 }
 
-/** A window an agent works in, as cua-driver names it. */
+/** A window an agent works in, as the driver names it. */
 export interface AgentWindow {
   pid: number;
   windowId: number;
@@ -43,10 +45,10 @@ function textOf(content: unknown): string {
   return c.type === "text" && typeof c.text === "string" ? c.text : "";
 }
 
-/** The window a cua-driver call acts on: its own `pid` and `window_id`, else the last step of a batch that names
+/** The window a driver call acts on: its own `pid` and `window_id`, else the last step of a batch that names
  * both, else a script's `pid = …, window_id = …`. Calls that name no window (listing apps, a display) say null. */
 export function windowOf(name: string, args: unknown): AgentWindow | null {
-  if (!name.includes("cua-driver")) return null;
+  if (!isDriverTool(name)) return null;
   const pick = (o: Json): AgentWindow | null =>
     Number.isInteger(o.pid) && Number.isInteger(o.window_id) ? { pid: o.pid as number, windowId: o.window_id as number } : null;
   const a = asObject(args);
@@ -72,7 +74,7 @@ function noteWindow(c: Conversation, name: string, args: unknown) {
   // A hot update keeps the conversations made before it, which have no borrowed list.
   const borrowed = (c.borrowed ??= []);
   if (w && !borrowed.some((b) => b.pid === w.pid && b.windowId === w.windowId)) borrowed.push(w);
-  const label = name.includes("cua-driver") ? asObject(args).session : null;
+  const label = isDriverTool(name) ? asObject(args).session : null;
   // A hot update keeps the conversations made before it, which have no driverSessions.
   const seen = (c.driverSessions ??= []);
   if (typeof label === "string" && label && !seen.includes(label)) seen.push(label);
@@ -86,7 +88,7 @@ export function addUser(c: Conversation, text: string, nowMs: number) {
   c.quietSince = nowMs / 1000;
 }
 
-/** A shell command that makes several cua-driver calls reads as its first, with the count. */
+/** A shell command that makes several driver calls reads as its first, with the count. */
 function severalSteps(what: string | undefined, calls: number | undefined): string {
   return calls && calls > 1 ? `${what ?? ""} (+${calls - 1} more)` : what ?? "";
 }
@@ -109,14 +111,13 @@ function endThought(c: Conversation, nowMs: number) {
   c.quietSince = nowMs / 1000;
 }
 
-/** The tool a call names, and its arguments: cua-driver's under the name every agent's transcript uses.
- * `named` says the name is the tool's own, not just the call's title. */
-/** The tool a call names, and its arguments; a shell command that runs `cua-driver call` reads as that call
- * (`calls` counts the cua-driver calls in it). */
+/** The tool a call names, and its arguments; `named` says the name is the tool's own, not just the call's title. A
+ * shell command that runs `deskmate-driver call` reads as that call, under Deskmate Driver's MCP name (`calls`
+ * counts the driver calls in it). */
 function toolOf(update: Json): { name: string; args: unknown; named: boolean; calls?: number } {
   const command = shellCommand(update.rawInput);
-  const cli = command ? cuaFromShell(command) : null;
-  if (cli) return { name: `mcp__cua-driver__${cli.tool}`, args: cli.args, named: true, calls: cli.calls };
+  const cli = command ? driverFromShell(command) : null;
+  if (cli) return { name: `mcp__deskmate-driver__${cli.tool}`, args: cli.args, named: true, calls: cli.calls };
   return namedTool(update);
 }
 
@@ -188,7 +189,7 @@ function finish(c: Conversation, index: number, update: Json, status: string, no
   const stopped = typeof asObject(asObject(update._meta).claudeCode).nonExecutionKind === "string";
   let outcome: { status: StepStatus; detail: string };
   if (item.cua) {
-    outcome = cuaOutcome(texts, failed);
+    outcome = driverOutcome(texts, failed);
   } else {
     const first = oneLine((texts.join("\n").trim().split("\n")[0]) ?? "", 160);
     outcome = failed ? { status: wasStopped(texts.join("\n")) ? "stopped" : "failed", detail: first } : { status: "done", detail: "" };

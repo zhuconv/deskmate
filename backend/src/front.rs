@@ -147,8 +147,9 @@ unsafe fn double_of(d: CFRef, key: CFRef) -> Option<f64> {
     }
 }
 
-/// Whether `pid` is a cua-driver: its agent-cursor overlay is a screen-sized window on the ordinary
-/// layer, kept just above the window the agent works in, so it is never the window in front.
+/// Whether `pid` is a driver (Deskmate Driver, or a terminal agent's cua-driver): its agent-cursor
+/// overlay is a screen-sized window on the ordinary layer, kept just above the window the agent
+/// works in, so it is never the window in front.
 fn is_driver(pid: Option<i64>, cache: &mut HashMap<i64, bool>) -> bool {
     let pid = match pid {
         Some(p) if p != 0 => p,
@@ -158,16 +159,24 @@ fn is_driver(pid: Option<i64>, cache: &mut HashMap<i64, bool>) -> bool {
         if cache.len() > 512 {
             cache.clear(); // pids get reused
         }
-        let mut buf = [0u8; 4096];
-        let n = unsafe { proc_pidpath(pid as i32, buf.as_mut_ptr() as *mut c_void, 4096) };
-        let yes = n > 0 && {
-            let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-            let path = String::from_utf8_lossy(&buf[..end]);
-            path.rsplit('/').next().unwrap_or("").starts_with("cua-driver")
-        };
+        let yes = executable(pid).map_or(false, |path| {
+            let name = path.rsplit('/').next().unwrap_or("");
+            name.starts_with("deskmate-driver") || name.starts_with("cua-driver")
+        });
         cache.insert(pid, yes);
     }
     cache[&pid]
+}
+
+/// The program process `pid` runs, with links resolved; None when it can't be read.
+pub fn executable(pid: i64) -> Option<String> {
+    let mut buf = [0u8; 4096];
+    let n = unsafe { proc_pidpath(pid as i32, buf.as_mut_ptr() as *mut c_void, 4096) };
+    if n <= 0 {
+        return None;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(String::from_utf8_lossy(&buf[..end]).into_owned())
 }
 
 /// On screen only, no desktop, front to back: the first ordinary window (layer 0) that shows and

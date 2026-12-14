@@ -4,8 +4,8 @@ use crate::app::{lock, App, APP_QUIET, CHAT_WAIT, FIRST_ITEMS, IDLE_EXIT};
 use crate::daemon::feed_cursor_for;
 use crate::json::{py_eq, py_repr, py_str, Key, Map, Value};
 use crate::obj;
-use crate::py::{char_len, clock, first_line, fmt_1f, now, strip, take_chars};
 use crate::sessions::{conversation, pick, run};
+use crate::util::{char_len, clock, first_line, fmt_1f, now, strip, take_chars};
 use std::time::Duration;
 
 fn bad_request() -> Map {
@@ -22,7 +22,7 @@ fn strict_int(v: &Value) -> Option<i64> {
 
 // ───────────────────────── api/state ─────────────────────────
 
-/// The window an agent's latest cua-driver call acted on, for Watch.
+/// The window an agent's latest driver call acted on, for Watch.
 fn last_window(a: &Map) -> Value {
     let last = a.at("last");
     let (pid, wid) = (last.get("pid"), last.get("window_id"));
@@ -64,7 +64,7 @@ fn main_window(app: &App, pid: &Value) -> Value {
     wid
 }
 
-/// Every window a person holds, or is being asked about after using it, on each patched daemon.
+/// Every window a person holds, or is being asked about after using it, on each driver daemon.
 pub fn all_held(app: &App) -> Vec<Value> {
     let mut out = Vec::new();
     for look in &app.looks {
@@ -79,7 +79,7 @@ pub fn all_held(app: &App) -> Vec<Value> {
     out
 }
 
-/// Where each tagged agent works now, on each patched daemon.
+/// Where each tagged agent works now, on each driver daemon.
 pub fn all_agent_windows(app: &App) -> Vec<Value> {
     let mut out = Vec::new();
     for look in &app.looks {
@@ -226,7 +226,7 @@ pub fn chat_wait(app: &App, want: Option<&str>, since: i64, wait: bool, seen: &s
 
 // ───────────────────────── windows ─────────────────────────
 
-/// (the window's app, title and frame, None) or (None, why not), from cua-driver's list.
+/// (the window's app, title and frame, None) or (None, why not), from the driver's list.
 pub fn window_info(app: &App, pid: &Value, wid: &Value) -> (Option<Map>, Option<String>) {
     let (res, err) = app.driver.call("list_windows", obj! { "pid" => pid }, 10.0);
     if let Some(err) = err {
@@ -315,7 +315,7 @@ pub fn bring_forward(app: &App, body: &Value) -> Map {
 pub struct Failed(pub String);
 
 /// The person took over, let the agent go on, or handed back a window. Without `ns`, on every
-/// patched daemon (an app task's window: the app doesn't know which daemon its agent's calls reach).
+/// driver daemon (an app task's window: the app doesn't know which daemon its agent's calls reach).
 pub fn control_action(app: &App, body: &Value) -> Result<Map, Failed> {
     let (ns, pid, wid, action) = (body.get("ns"), body.get("pid"), body.get("window_id"), body.get("action"));
     let action = match action.as_str() {
@@ -330,7 +330,7 @@ pub fn control_action(app: &App, body: &Value) -> Result<Map, Failed> {
         Value::Null => {
             let names: Vec<String> = app.links.iter().filter(|l| l.supported()).map(|l| l.ns.clone()).collect();
             if names.is_empty() {
-                return Ok(obj! { "ok" => false, "error" => "no patched cua-driver daemon is running" });
+                return Ok(obj! { "ok" => false, "error" => "Deskmate Driver isn't running" });
             }
             names
         }
@@ -398,7 +398,7 @@ fn clamp_seconds(s: &Value) -> Value {
     }
 }
 
-/// Watch: each patched daemon that has human_watch keeps the agent cursors above the window in
+/// Watch: each driver daemon that has human_watch keeps the agent cursors above the window in
 /// sight for `seconds` instead of letting them fade between actions. The app renews it while the
 /// watch lasts; 0 ends it. It takes nothing over and names no session.
 pub fn watch_window(app: &App, body: &Value) -> Map {
@@ -422,7 +422,7 @@ pub fn watch_window(app: &App, body: &Value) -> Map {
     obj! { "ok" => true, "daemons" => kept }
 }
 
-/// The agent's turn is over: a patched daemon that enlarged this window for the agent's reads puts
+/// The agent's turn is over: a driver daemon that enlarged this window for the agent's reads puts
 /// it back where it was, unless the person moved or resized it since. With only_if_moved (the person
 /// hands the window back after Take over), it stays enlarged unless they moved or resized it.
 pub fn return_window(app: &App, body: &Value) -> Map {
@@ -452,7 +452,7 @@ pub fn return_window(app: &App, body: &Value) -> Map {
     obj! { "ok" => true, "returned" => returned }
 }
 
-/// An app task's agent is done for now (the app calls this with the task's tag): each patched daemon
+/// An app task's agent is done for now (the app calls this with the task's tag): each driver daemon
 /// stops counting its windows as an agent's, so the person's input there pauses nothing, and puts
 /// back every window it enlarged for that agent's reads.
 pub fn agent_done(app: &App, body: &Value) -> Map {

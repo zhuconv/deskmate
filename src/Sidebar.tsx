@@ -130,7 +130,7 @@ export function Sidebar() {
           </Each>
           <If when={agentList().length === 0}>
             <TextLabel size={sizeToken("type.flow.support.fontSize")} tone="muted" style={{ paddingHorizontal: space(2), paddingVertical: space(1) }}>
-              No agent has used cua-driver in the last 3 hours
+              No agent has used Deskmate Driver in the last 3 hours
             </TextLabel>
           </If>
         </Section>

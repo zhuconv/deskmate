@@ -1,11 +1,13 @@
-//! Deskmate's backend: tells the Deskmate app which agents are at work on this Mac through cua-driver,
-//! where, and what they say and do (their conversations, read from the agents' own logs), and carries
-//! the person's Watch, Take over and hand-back to the patched cua-driver daemon.
+//! Deskmate's backend: tells the Deskmate app which agents are at work in this Mac's apps, where,
+//! and what they say and do (their conversations, read from the agents' own logs), and carries
+//! the person's Watch, Take over and hand-back to Deskmate Driver's daemon.
 //!
 //!     deskmate-backend [--log FILE]
+//!     deskmate-backend tap [command args…]
 //!
 //! Listens on 127.0.0.1:47811 (DESKMATE_PORT) only, under a random token kept in
-//! ~/Library/Caches/deskmate/token, and quits after 15 minutes without a request.
+//! ~/Library/Caches/deskmate/token, and quits after 15 minutes without a request. With `tap` it is
+//! instead an agent's MCP server command: it runs the driver and notes what the agent does (tap.rs).
 //!
 //! Its own reads of the driver never name a session and are display-only, so they can't disturb an
 //! agent's session or element tokens.
@@ -18,14 +20,15 @@ mod front;
 mod http;
 mod json;
 mod labels;
-mod py;
 mod readers;
 mod sessions;
+mod tap;
 mod token;
+mod util;
 #[cfg(test)]
 mod tests;
 
-use app::{App, Config, FEED_NAMESPACES};
+use app::{App, Config, DRIVER, FEED_NAMESPACES};
 use std::net::TcpListener;
 use std::sync::Arc;
 
@@ -67,9 +70,13 @@ fn log_to(path: &str) {
 
 fn main() {
     let home = home();
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("tap") {
+        std::process::exit(tap::main(&home, &args[2..]));
+    }
     let port = match std::env::var("DESKMATE_PORT") {
         Err(_) => 47811,
-        Ok(p) => match py::parse_int(&p).and_then(|n| u16::try_from(n).ok()) {
+        Ok(p) => match util::parse_int(&p).and_then(|n| u16::try_from(n).ok()) {
             Some(n) => n,
             None => {
                 eprintln!("deskmate: DESKMATE_PORT={:?} is not a port", p);
@@ -80,23 +87,22 @@ fn main() {
     let token = match token::read_token(&app::Paths::new(&home).cache) {
         Ok(t) => t,
         Err(e) => {
-            eprintln!("deskmate: can't keep the token in ~/Library/Caches/deskmate ({})", py::os_error(&e));
+            eprintln!("deskmate: can't keep the token in ~/Library/Caches/deskmate ({})", util::os_error(&e));
             std::process::exit(1);
         }
     };
-    let args: Vec<String> = std::env::args().collect();
     if args.len() == 3 && args[1] == "--log" {
         log_to(&args[2]);
     }
     let listener = match TcpListener::bind(("127.0.0.1", port)) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("deskmate: 127.0.0.1:{} is unavailable ({})", port, py::os_error(&e));
+            eprintln!("deskmate: 127.0.0.1:{} is unavailable ({})", port, util::os_error(&e));
             std::process::exit(1);
         }
     };
     let app = Arc::new(App::new(Config {
-        driver: driver::spawn_starter(format!("{}/.local/bin/cua-driver", home)),
+        driver: driver::spawn_starter(DRIVER.to_string()),
         home,
         port,
         token: token.clone(),

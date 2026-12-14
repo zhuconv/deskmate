@@ -1,7 +1,7 @@
-// Watch: the agent's own window, in front of the person's screen, as zenius shows a task's tab. Whenever the window
-// in front is one an agent works in, however it got there (Watch, the Dock, Cmd-Tab, a click), the watch bar floats
-// under it with Take over / Resume agent and Back, and the agent's cursor stays in sight. The bar goes the moment
-// the person brings another window forward. The backend reports the front window as soon as it changes.
+// Watch: the agent's own window, in front of the person's screen. Whenever the window in front is one an agent
+// works in, however it got there (Watch, the Dock, Cmd-Tab, a click), the watch bar floats under it with Take over /
+// Resume agent and Back, and the agent's cursor stays in sight. The bar goes the moment the person brings another
+// window forward. The backend reports the front window as soon as it changes.
 import { effect, signal } from "nsh";
 import { isAvailable, Window } from "nsh/desktop";
 import { run } from "process";

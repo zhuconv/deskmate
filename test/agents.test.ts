@@ -1,6 +1,6 @@
 // What each agent's session/new carries for the person's rules, without starting an agent.
 //   nsh test test/agents.test.ts
-//   DESKMATE_PATCHED_DRIVER=0 nsh test test/agents.test.ts      also Claude without the app's driver
+//   DESKMATE_DRIVER=0 nsh test test/agents.test.ts      also Claude without the app's driver
 import { expect, test } from "nsh/test";
 import { appendedPrompt, QUESTION_IN, sessionParams } from "../src/acp/agents";
 
@@ -28,7 +28,7 @@ test("Codex and agy ask with their own question tool and leave the step undone w
   expect(QUESTION_IN.claude).toBe("message");
 });
 
-(env.DESKMATE_PATCHED_DRIVER === "0" ? test : test.skip)("Claude without the app's driver keeps its own setup, with the rules added", async () => {
+(env.DESKMATE_DRIVER === "0" ? test : test.skip)("Claude without the app's driver keeps its own setup, with the rules added", async () => {
   const claude = await sessionParams("claude", CWD);
   expect(claude.systemPrompt).toEqual(appended(appendedPrompt("claude")));
   expect(claude.mcpServers).toEqual([]);

@@ -1,9 +1,9 @@
-//! A cua-driver MCP connection of the backend's own (`cua-driver mcp` on stdio). It never names a
-//! session. Used for reads (list_windows) and Watch's bring_to_front.
+//! A Deskmate Driver MCP connection of the backend's own (`deskmate-driver mcp` on stdio). It never
+//! names a session. Used for reads (list_windows) and Watch's bring_to_front.
 
 use crate::json::{dumps, parse_bytes, py_eq, py_str, type_name, Map, Value};
 use crate::obj;
-use crate::py::os_error;
+use crate::util::os_error;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
@@ -49,7 +49,7 @@ pub struct Driver {
 
 impl Conn {
     fn send(&mut self, msg: &Map) -> Result<(), String> {
-        let p = self.p.as_mut().ok_or("cua-driver exited")?;
+        let p = self.p.as_mut().ok_or("Deskmate Driver exited")?;
         let mut line = dumps(&Value::Object(msg.clone()));
         line.push('\n');
         p.input.write_all(line.as_bytes()).and_then(|_| p.input.flush()).map_err(|e| os_error(&e))
@@ -63,11 +63,11 @@ impl Conn {
                 return Ok(line);
             }
             let left = deadline.saturating_duration_since(Instant::now());
-            let gave_up = || format!("cua-driver gave no answer in {}s", timeout as i64);
+            let gave_up = || format!("Deskmate Driver gave no answer in {}s", timeout as i64);
             if left.is_zero() {
                 return Err(gave_up());
             }
-            let p = self.p.as_mut().ok_or("cua-driver exited")?;
+            let p = self.p.as_mut().ok_or("Deskmate Driver exited")?;
             let mut pfd = libc::pollfd { fd: p.output.as_raw_fd(), events: libc::POLLIN, revents: 0 };
             let ms = left.as_millis().min(i32::MAX as u128).max(1) as i32;
             let r = unsafe { libc::poll(&mut pfd, 1, ms) };
@@ -85,7 +85,7 @@ impl Conn {
             match p.output.read(&mut chunk) {
                 Ok(0) => {
                     if self.buf.is_empty() {
-                        return Err("cua-driver exited".into());
+                        return Err("Deskmate Driver exited".into());
                     }
                     return Ok(std::mem::take(&mut self.buf));
                 }
@@ -183,7 +183,7 @@ impl Driver {
                         } else if !text.is_empty() {
                             text
                         } else {
-                            "cua-driver refused".into()
+                            "Deskmate Driver refused".into()
                         };
                         return (None, Some(why));
                     }
@@ -196,7 +196,7 @@ impl Driver {
                 }
             }
         }
-        (None, Some(format!("Can't reach cua-driver: {}", err)))
+        (None, Some(format!("Can't reach Deskmate Driver: {}", err)))
     }
 }
 
@@ -276,9 +276,9 @@ mod tests {
 
     #[test]
     fn says_when_the_driver_is_missing() {
-        let d = Driver::new(spawn_starter("/nonexistent/cua-driver".into()));
+        let d = Driver::new(spawn_starter("/nonexistent/deskmate-driver".into()));
         let (sc, err) = d.call("list_windows", Map::new(), 1.0);
         assert!(sc.is_none());
-        assert_eq!(err.unwrap(), "Can't reach cua-driver: [Errno 2] No such file or directory: '/nonexistent/cua-driver'");
+        assert_eq!(err.unwrap(), "Can't reach Deskmate Driver: [Errno 2] No such file or directory: '/nonexistent/deskmate-driver'");
     }
 }

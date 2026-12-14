@@ -2,8 +2,8 @@
 //   DESKMATE_E2E=claude,agy,codex nsh test e2e/agents.test.tsx                 a question with no tools
 //   DESKMATE_E2E=claude-ask nsh test e2e/agents.test.tsx                        Claude asks with AskUserQuestion; the test answers
 //   DESKMATE_E2E=codex-ask,agy-ask nsh test e2e/agents.test.tsx                 Codex and agy ask with their own tools; the test answers
-//   DESKMATE_E2E=claude-tool,claude-shim,codex-driver nsh test e2e/agents.test.tsx   (needs CuaDriverLocal.app, see src/acp/agents.ts)
-//                                                                                    the patched cua-driver, read-only
+//   DESKMATE_E2E=claude-tool,claude-shim,codex-driver nsh test e2e/agents.test.tsx   (needs DeskmateDriver.app, see src/acp/agents.ts)
+//                                                                                    Deskmate Driver, read-only
 import { expect, open, test } from "nsh/test";
 
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
@@ -13,7 +13,7 @@ const QUESTION = "Don't use any tools. Answer in one sentence: what is 1 plus 1?
 /** A real agent's test, whose thinking alone can take half a minute (Claude at its default effort): the waits inside
  * it have their own limits, up to three minutes, which nsh's default 30 s per test would cut short. */
 const REAL_AGENT_MS = 240_000;
-/** The version CuaDriverLocal.app reports (`cua-driver-local --version`): the upstream release the fork last merged. */
+/** The version DeskmateDriver.app reports (`deskmate-driver --version`): the upstream release the fork last merged. */
 const DRIVER_VERSION = env.DESKMATE_DRIVER_VERSION ?? "0.75.4";
 
 /** A new task's agent is picked in the model picker, by its family: GPT is Codex's, Gemini agy's. Enter takes the
@@ -89,8 +89,8 @@ for (const [kind, label] of [["claude", "Claude"], ["agy", "agy"], ["codex", "Co
   const app = await setUp();
   await app.press("id:more");
   await app.press("id:menu-new-task");
-  await app.type("id:composer", "Don't use any cua-driver tools. Use AskUserQuestion once to ask me whether I want tea or "
-    + "coffee, with exactly those two options, then tell me in one sentence what I answered.");
+  await app.type("id:composer", "Don't use any deskmate-driver or cua-driver tools. Use AskUserQuestion once to ask me "
+    + "whether I want tea or coffee, with exactly those two options, then tell me in one sentence what I answered.");
   await app.submit("id:composer");
   await app.waitUntil(() => app.shows("id:approval") || !app.shows("label:Stop"), { timeout: 120000 });
   const asked = app.texts().filter((t) => t.startsWith("Claude asks"));
@@ -112,9 +112,9 @@ for (const [key, label] of [["codex-ask", "Codex"], ["agy-ask", "agy"]] as const
     await app.press("id:more");
     await app.press("id:menu-new-task");
     await pickAgent(app, label);
-    await app.type("id:composer", "Don't use any cua-driver tools. With your tool for asking the user a question, ask me "
-      + "once whether I want tea or coffee, with exactly those two options, and wait for my answer. Then tell me in one "
-      + "sentence what I answered.");
+    await app.type("id:composer", "Don't use any deskmate-driver or cua-driver tools. With your tool for asking the user a "
+      + "question, ask me once whether I want tea or coffee, with exactly those two options, and wait for my answer. Then "
+      + "tell me in one sentence what I answered.");
     await app.submit("id:composer");
     await app.waitUntil(() => app.shows("id:approval") || !app.shows("label:Stop"), { timeout: 180000 });
     const question = app.texts().filter((t) => t.startsWith(`${label} asks`));
@@ -130,13 +130,13 @@ for (const [key, label] of [["codex-ask", "Codex"], ["agy-ask", "agy"]] as const
   }, REAL_AGENT_MS);
 }
 
-// One read-only cua-driver call through the driver the app hands Claude (CuaDriverLocal.app when it is ready).
+// One read-only driver call through the driver the app hands Claude (DeskmateDriver.app when it is ready).
 // If Claude asks first, the test refuses: it never approves a real agent's request.
-(wanted.includes("claude-tool") ? test : test.skip)("Claude calls cua-driver through ACP and the step shows", async () => {
+(wanted.includes("claude-tool") ? test : test.skip)("Claude calls Deskmate Driver through ACP and the step shows", async () => {
   const app = await setUp();
   await app.press("id:more");
   await app.press("id:menu-new-task");
-  await app.type("id:composer", "Call the cua-driver get_screen_size tool once, then tell me the screen size in one sentence. Don't call any other tool.");
+  await app.type("id:composer", "Call the deskmate-driver get_screen_size tool once, then tell me the screen size in one sentence. Don't call any other tool.");
   await app.submit("id:composer");
   await app.waitFor("label:Stop", { timeout: 10000 });
   await app.waitUntil(() => app.shows("text:Deny") || !app.shows("label:Stop"), { timeout: 180000 });
@@ -171,20 +171,22 @@ async function runTask(app: Awaited<ReturnType<typeof setUp>>, label: string, te
   return app.texts();
 }
 
-// The cua-driver Claude's shell finds is the patched one: the app puts its own first on the agent's PATH, but a shell
-// profile that puts ~/.local/bin first wins over it (on this Mac that cua-driver links to CuaDriverLocal.app too).
-(wanted.includes("claude-shim") ? test : test.skip)("Claude's shell finds the patched cua-driver", async () => {
+// The deskmate-driver Claude's shell finds is the app's: the app puts its own first on the agent's PATH, but a shell
+// profile that puts ~/.local/bin first wins over it (the same driver: the driver's install links
+// ~/.local/bin/deskmate-driver to DeskmateDriver.app).
+(wanted.includes("claude-shim") ? test : test.skip)("Claude's shell finds Deskmate Driver", async () => {
   const app = await setUp();
-  const texts = await runTask(app, "Claude", 'Run this command with Bash: readlink -f "$(command -v cua-driver)" && cua-driver --version . Paste its output exactly and do nothing else.');
+  const texts = await runTask(app, "Claude", 'Run this command with Bash: readlink -f "$(command -v deskmate-driver)" && deskmate-driver --version . Paste its output exactly and do nothing else.');
   console.log(`Claude shim screen: ${texts.join(" | ")}`);
-  expect(texts.some((t) => t.includes("io.github.zhuconv.deskmate/bin/cua-driver") || t.includes("CuaDriverLocal.app/Contents/MacOS/cua-driver-local"))).toBe(true);
+  expect(texts.some((t) => t.includes("io.github.zhuconv.deskmate/bin/deskmate-driver") || t.includes("DeskmateDriver.app/Contents/MacOS/deskmate-driver"))).toBe(true);
   expect(texts.some((t) => t.includes(DRIVER_VERSION))).toBe(true);
 }, REAL_AGENT_MS);
 
-// Codex gets the patched driver in place of its config.toml entry: health_report's first line names the version.
-(wanted.includes("codex-driver") ? test : test.skip)("Codex calls the patched cua-driver through ACP", async () => {
+// Codex gets Deskmate Driver in place of its config.toml entry of that name: health_report's first line names the
+// version.
+(wanted.includes("codex-driver") ? test : test.skip)("Codex calls Deskmate Driver through ACP", async () => {
   const app = await setUp();
-  const texts = await runTask(app, "Codex", "Call the cua-driver health_report tool once, then tell me the first line of its result exactly. Don't call any other tool or run commands.");
+  const texts = await runTask(app, "Codex", "Call the deskmate-driver health_report tool once, then tell me the first line of its result exactly. Don't call any other tool or run commands.");
   console.log(`Codex driver screen: ${texts.join(" | ")}`);
   expect(texts.some((t) => t.includes(DRIVER_VERSION))).toBe(true);
 }, REAL_AGENT_MS);

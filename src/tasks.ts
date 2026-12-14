@@ -54,12 +54,12 @@ export class Task {
   readonly error = signal<string | null>(null);
   /** When the agent last showed something (s). */
   readonly activeAt = signal(Date.now() / 1000);
-  /** The window the agent works in (its latest cua-driver call's). */
+  /** The window the agent works in (its latest driver call's). */
   readonly window = signal<AgentWindow | null>(null);
-  /** This task's tag on its agent's driver connection: the patched driver reports where the agent works under it,
+  /** This task's tag on its agent's driver connection: Deskmate Driver reports where the agent works under it,
    * and ends its turn there by it. Tasks from before a hot update have none. */
   readonly tag = `deskmate-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  /** The cua-driver sessions its agent named: the backend lists them under Terminal sessions as well. */
+  /** The driver sessions its agent named: the backend lists them under Terminal sessions as well. */
   readonly driverSessions = signal<string[]>([]);
   /** The person took the window over: the agent waits for Resume agent. */
   readonly held = signal(false);
@@ -238,10 +238,10 @@ export class Task {
     });
   }
 
-  /** The person picked one of its agent's models, with an effort or with the model's own (zenius's pickModel). The
-   * model keeps that effort from then on, and the next task of this agent starts on both. While the agent works, the
-   * running turn keeps its model, and a message queued meanwhile goes out on the new one: the session takes the pick
-   * when the turn ends, before anything else, so no answer changes model partway. */
+  /** The person picked one of its agent's models, with an effort or with the model's own. The model keeps that
+   * effort from then on, and the next task of this agent starts on both. While the agent works, the running turn
+   * keeps its model, and a message queued meanwhile goes out on the new one: the session takes the pick when the
+   * turn ends, before anything else, so no answer changes model partway. */
   pickModel(model: string, effort: string | null = null) {
     pickModelFor(this.kind, model, effort, this.configOptions() ?? cachedOptions(this.kind));
     this.pickedModel.set(model);
@@ -250,7 +250,7 @@ export class Task {
 
   private async connect() {
     const cwd = await ensureWorkDir();
-    // The app's cua-driver goes first on the agent's PATH (not for the scripted test agent).
+    // The app's deskmate-driver goes first on the agent's PATH (not for the scripted test agent).
     const shimDir = this.kind === "test" ? null : await ensureDriverShim().catch(() => null);
     const launch = launchOf(this.kind, shimDir);
     if (!launch) throw new Error(`${this.agentName} isn't installed on this Mac`);
@@ -415,7 +415,7 @@ export class Task {
     if (this.tag) void agentDone(this.tag).catch(() => {});
   }
 
-  /** Where the patched driver saw this task's agent work last, by its tag: the window of an agent that works
+  /** Where Deskmate Driver saw this task's agent work last, by its tag: the window of an agent that works
    * through scripts, which name no window, and the latest one whatever it calls. */
   driverSaw(agents: DriverAgent[]) {
     const tag = this.tag;

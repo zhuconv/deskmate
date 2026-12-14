@@ -1,26 +1,26 @@
-//! The bits of Python's behaviour the labels and times depend on: what counts as whitespace,
-//! `" ".join(s.split())`, slicing by code point, `%g` and `%.1f`, `int()` and `float()` of text,
-//! and Python 3.9's `datetime.fromisoformat(...).timestamp()` and `time.mktime(time.strptime(...))`.
+//! Text, numbers and times as the labels and the log readers take them: what counts as whitespace,
+//! a text in one line, cutting by character, number formats, integers and floats from text, the
+//! timestamps in the agents' logs, and when a process started.
 
 use crate::json::{py_str, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// `str.isspace()` for one character.
+/// Whitespace: Unicode's, and the ASCII separators U+001C to U+001F.
 pub fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)
 }
 
-/// `s.strip()`.
+/// Without the whitespace at either end.
 pub fn strip(s: &str) -> &str {
     s.trim_matches(is_space)
 }
 
-/// `s.split()`.
+/// The words: the runs of text between whitespace.
 pub fn split_ws(s: &str) -> impl Iterator<Item = &str> {
     s.split(is_space).filter(|p| !p.is_empty())
 }
 
-/// `" ".join(s.split())`.
+/// The words joined by single spaces.
 pub fn join_ws(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for p in split_ws(s) {
@@ -32,7 +32,7 @@ pub fn join_ws(s: &str) -> String {
     out
 }
 
-/// `bytes.strip()` is empty.
+/// Nothing but ASCII whitespace.
 pub fn blank_bytes(b: &[u8]) -> bool {
     b.iter().all(|c| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c))
 }
@@ -41,7 +41,7 @@ pub fn char_len(s: &str) -> usize {
     s.chars().count()
 }
 
-/// `s[:n]`, counting code points.
+/// The first `n` characters (code points).
 pub fn take_chars(s: &str, n: usize) -> &str {
     match s.char_indices().nth(n) {
         Some((i, _)) => &s[..i],
@@ -49,7 +49,7 @@ pub fn take_chars(s: &str, n: usize) -> &str {
     }
 }
 
-/// The first line: `s.split("\n")[0]`.
+/// The first line: what comes before the first `\n`.
 pub fn first_line(s: &str) -> &str {
     s.split('\n').next().unwrap_or("")
 }
@@ -66,7 +66,7 @@ pub fn one_line(s: &str, n: usize) -> String {
     }
 }
 
-/// `one_line` of any value: `str(text or "")`.
+/// `one_line` of any value as text; nothing for a null, false, zero or empty one.
 pub fn one_line_v(v: &Value, n: usize) -> String {
     if v.truthy() {
         one_line(&py_str(v), n)
@@ -75,17 +75,17 @@ pub fn one_line_v(v: &Value, n: usize) -> String {
     }
 }
 
-/// `"%d %s%s" % (n, word, "" if n == 1 else "s")`.
+/// "1 character", "5 characters".
 pub fn count(n: usize, word: &str) -> String {
     format!("{} {}{}", n, word, if n == 1 { "" } else { "s" })
 }
 
-/// `\w` for one character.
+/// A word character: a letter, a digit or `_`.
 pub fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// `str.casefold()` for the labels it compares (lowercase, with the common full foldings).
+/// Case folded, to compare labels: lowercase, with the common full foldings (ß as ss).
 pub fn casefold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -99,7 +99,7 @@ pub fn casefold(s: &str) -> String {
     out
 }
 
-/// `re.sub(r"[^A-Za-z0-9]", "-", s)`: how Claude Code names a project folder.
+/// Every character but an ASCII letter or digit as `-`: how Claude Code names a project folder.
 pub fn dashed(s: &str) -> String {
     s.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
@@ -116,7 +116,7 @@ pub fn find_ci(hay: &str, needle: &str) -> Option<usize> {
 
 // ───────────────────────── numbers ─────────────────────────
 
-/// `"%g" % x`.
+/// `x` in at most six significant digits, with an exponent when it is very large or small (C's `%g`).
 pub fn fmt_g(x: f64) -> String {
     if x.is_nan() {
         return "nan".into();
@@ -146,7 +146,7 @@ fn trim_zeros(s: &str) -> &str {
     }
 }
 
-/// `"%.1f" % x` (both round half to even on the exact value).
+/// `x` with one decimal, rounded half to even on the exact value.
 pub fn fmt_1f(x: f64) -> String {
     if x.is_nan() {
         "nan".into()
@@ -157,7 +157,7 @@ pub fn fmt_1f(x: f64) -> String {
     }
 }
 
-/// Python's digit groups: `1_000` but not `_1`, `1_` or `1__0`.
+/// Digit groups: `1_000` but not `_1`, `1_` or `1__0`.
 fn drop_underscores(s: &str) -> Option<String> {
     if !s.contains('_') {
         return Some(s.to_string());
@@ -175,7 +175,7 @@ fn drop_underscores(s: &str) -> Option<String> {
     Some(s.replace('_', ""))
 }
 
-/// `int(text)`: surrounding whitespace, a sign, digit groups. Beyond i64 it saturates (Python keeps a big int).
+/// An integer from text: surrounding whitespace, a sign, digit groups. Beyond i64 it saturates.
 pub fn parse_int(s: &str) -> Option<i64> {
     let t = drop_underscores(strip(s))?;
     let (neg, digits) = match t.as_bytes().first()? {
@@ -192,7 +192,7 @@ pub fn parse_int(s: &str) -> Option<i64> {
     })
 }
 
-/// `float(text)`.
+/// A float from text: surrounding whitespace, a sign, digit groups, inf, infinity and nan.
 pub fn parse_float(s: &str) -> Option<f64> {
     let t = drop_underscores(strip(s))?;
     let body = t.trim_start_matches(['+', '-']);
@@ -206,8 +206,9 @@ pub fn parse_float(s: &str) -> Option<f64> {
     t.parse::<f64>().ok()
 }
 
-/// `int(x)` of a JSON value, as `os.kill(int(pid), 0)` takes it: None when Python would raise.
-pub fn py_int(v: &Value) -> Option<i64> {
+/// An integer from a JSON value, as a pid may be written: an int, a bool, a float (its integer
+/// part) or an integer in text; None for anything else.
+pub fn to_int(v: &Value) -> Option<i64> {
     match v {
         Value::Int(i) => Some(*i),
         Value::Bool(b) => Some(*b as i64),
@@ -235,7 +236,7 @@ fn local_tm(t: i64) -> Option<libc::tm> {
     }
 }
 
-/// `time.strftime("%H:%M:%S")`.
+/// The local time of day as HH:MM:SS.
 pub fn clock() -> String {
     match local_tm(now() as i64) {
         Some(tm) => format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec),
@@ -243,7 +244,7 @@ pub fn clock() -> String {
     }
 }
 
-/// `time.strftime("%Y/%m/%d", time.localtime(t))`.
+/// The local date of `t` as YYYY/MM/DD.
 pub fn day_folder(t: f64) -> Option<String> {
     let tm = local_tm(t.floor() as i64)?;
     Some(format!("{:04}/{:02}/{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday))
@@ -257,10 +258,10 @@ fn days_in_month(y: i64, m: i64) -> i64 {
     [31, if is_leap(y) { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][(m - 1) as usize]
 }
 
-/// Days since 0001-01-01 (that day is 1), as Python's `ymd_to_ord`.
+/// Days since 0001-01-01 (that day is 1).
 fn ymd_to_ord(y: i64, m: i64, d: i64) -> i64 {
-    let py = y - 1;
-    let before_year = py * 365 + py / 4 - py / 100 + py / 400;
+    let prev = y - 1;
+    let before_year = prev * 365 + prev / 4 - prev / 100 + prev / 400;
     let before_month: i64 = (1..m).map(|k| days_in_month(y, k)).sum();
     before_year + before_month + d
 }
@@ -286,7 +287,7 @@ fn local(u: i64) -> Option<i64> {
     )
 }
 
-/// Python's `local_to_seconds` (fold 0): a naive local time as seconds on Python's own scale.
+/// A local time with no offset as seconds since 0001-01-01; where the clocks go back, the first of the two.
 fn local_to_seconds(y: i64, mo: i64, d: i64, h: i64, mi: i64, s: i64) -> Option<i64> {
     const MAX_FOLD: i64 = 24 * 3600;
     let t = utc_to_seconds(y, mo, d, h, mi, s)?;
@@ -327,8 +328,8 @@ fn digits_at(b: &[u8], at: usize, n: usize) -> Option<i64> {
     Some(v)
 }
 
-/// Python 3.9's `parse_hh_mm_ss_ff` over `b[start..end]` (it may read past `end`, as the C code
-/// reads the rest of the string): (h, m, s, µs, more text follows).
+/// HH[:MM[:SS[.fff[fff]]]] over `b[start..end]` (it may read past `end`, into the rest of the
+/// string): (h, m, s, µs, more text follows).
 fn hh_mm_ss_ff(b: &[u8], start: usize, end: usize) -> Option<(i64, i64, i64, i64, bool)> {
     let at = |i: usize| b.get(i).copied().unwrap_or(0);
     let mut vals = [0i64; 3];
@@ -361,9 +362,10 @@ fn hh_mm_ss_ff(b: &[u8], start: usize, end: usize) -> Option<(i64, i64, i64, i64
     Some((vals[0], vals[1], vals[2], us, at(p + remains) != 0))
 }
 
-/// `datetime.fromisoformat(s).timestamp()` as Python 3.9 computes it (exactly 3 or 6 fraction
-/// digits, offsets as +HH:MM[:SS[.ffffff]], naive times in local time).
-pub fn fromisoformat_timestamp(s: &str) -> Option<f64> {
+/// An ISO 8601 date and time as seconds since 1970: YYYY-MM-DD, then any one character and the
+/// time (exactly 3 or 6 fraction digits), offsets as +HH:MM[:SS[.ffffff]], a time without one in
+/// local time.
+pub fn iso_timestamp(s: &str) -> Option<f64> {
     let b = s.as_bytes();
     let year = digits_at(b, 0, 4)?;
     if b.get(4) != Some(&b'-') {
@@ -388,7 +390,7 @@ pub fn fromisoformat_timestamp(s: &str) -> Option<f64> {
         };
         let t = b.get(skip..)?;
         let len = t.len();
-        // The first sign starts the offset (the C loop also looks at position 0 of an empty part).
+        // The first sign starts the offset; an empty time part reads as no time at all.
         let tzpos = if len == 0 { 1 } else { t.iter().position(|&c| c == b'+' || c == b'-').unwrap_or(len) };
         let (hh, mm, ss, ff, more) = hh_mm_ss_ff(t, 0, tzpos)?;
         h = hh;
@@ -440,7 +442,7 @@ pub fn fromisoformat_timestamp(s: &str) -> Option<f64> {
     }
 }
 
-/// `iso_time(s)`: a log's timestamp, None when Python 3.9 can't read it.
+/// A log's timestamp (`Z` for UTC too), None when it isn't one.
 pub fn iso_time(v: &Value) -> Option<f64> {
     match v {
         Value::Str(s) => iso_time_str(s),
@@ -449,10 +451,10 @@ pub fn iso_time(v: &Value) -> Option<f64> {
 }
 
 pub fn iso_time_str(s: &str) -> Option<f64> {
-    fromisoformat_timestamp(&s.replace('Z', "+00:00"))
+    iso_timestamp(&s.replace('Z', "+00:00"))
 }
 
-/// `time.mktime(time.strptime(text, "%a %b %d %H:%M:%S %Y"))`: when a process started, from `ps -o lstart=`.
+/// When a process started, from `ps -o lstart=` ("Mon Dec 14 09:30:00 2026", local time).
 pub fn mktime_lstart(text: &str) -> Option<f64> {
     const DAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
     const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
@@ -497,7 +499,7 @@ pub fn mktime_lstart(text: &str) -> Option<f64> {
     Some(t as f64)
 }
 
-/// `str(OSError)`: "[Errno 61] Connection refused".
+/// An I/O error as "[Errno 61] Connection refused".
 pub fn os_error(e: &std::io::Error) -> String {
     match e.raw_os_error() {
         Some(n) => {
@@ -523,7 +525,7 @@ mod tests {
     }
 
     #[test]
-    fn numbers_like_python() {
+    fn numbers() {
         assert_eq!(fmt_g(100.5), "100.5");
         assert_eq!(fmt_g(1234567.0), "1.23457e+06");
         assert_eq!(fmt_g(0.00001), "1e-05");
@@ -541,12 +543,12 @@ mod tests {
     }
 
     #[test]
-    fn iso_times_like_python_3_9() {
+    fn iso_times() {
         assert_eq!(iso_time_str("2026-12-13T10:20:30.123Z"), Some(1797157230.123));
         assert_eq!(iso_time_str("2026-12-13T10:20:30Z"), Some(1797157230.0));
         assert_eq!(iso_time_str("2026-12-13T05:20:30-05:00"), Some(1797157230.0));
         assert_eq!(iso_time_str("2026-12-13T10:20:30.123456+00:00"), Some(1797157230.123456));
-        // Python 3.9 reads only 3 or 6 fraction digits, and no 'T'-less date parts.
+        // Only 3 or 6 fraction digits, and a separator needs a time after it.
         assert_eq!(iso_time_str("2026-12-13T10:20:30.1234Z"), None);
         assert_eq!(iso_time_str("2026-12-13T10:20:30.123456789Z"), None);
         assert_eq!(iso_time_str("2026-13-13T10:20:30Z"), None);

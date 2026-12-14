@@ -1,20 +1,20 @@
 //! Which agents are at work and where their conversations are.
 //!
-//! - The state files ~/.local/bin/cua-mcp-tap keeps in ~/Library/Caches/deskmate/agents/ (a finished
-//!   run's file stays ten minutes, then this service deletes it).
-//! - Claude Code sessions whose cua-driver doesn't go through the tap, found from their transcripts
+//! - The state files `deskmate-backend tap` keeps in ~/Library/Caches/deskmate/agents/ (tap.rs; a
+//!   finished run's file stays ten minutes, then this service deletes it).
+//! - Claude Code sessions whose driver doesn't go through the tap, found from their transcripts
 //!   (~/.claude/projects), live or finished.
 //! - Any other session the cursor feed reports, listed by its session label.
 //! - The conversation: Claude Code transcripts, Codex rollouts (~/.codex/sessions), agy's step
-//!   transcripts, and for anything else the Raycast run's log plus the actions the tap or feed saw.
+//!   transcripts, and for anything else the actions the tap or feed saw.
 
 use crate::app::{lock, ActionLog, App, KEEP_ENDED, RECENT};
 use crate::daemon::feed_cursors;
 use crate::json::{parse_bytes, parse_str, py_str, Key, Map, Value, NULL};
-use crate::labels::{cua_tool, describe, quiet, same_label, window_of};
+use crate::labels::{describe, driver_tool, quiet, same_label, window_of};
 use crate::obj;
-use crate::py::{iso_time, mktime_lstart, now, py_int, strip};
 use crate::readers::{Kind, Transcript};
+use crate::util::{iso_time, mktime_lstart, now, strip, to_int};
 use memchr::memmem;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -122,7 +122,7 @@ fn ps_started(pid_arg: &str) -> Option<f64> {
 
 /// `os.kill(int(pid), 0)` says the process is there (or isn't ours to signal).
 pub fn alive(pid: &Value) -> bool {
-    let p = match py_int(pid) {
+    let p = match to_int(pid) {
         Some(p) if p >= i32::MIN as i64 && p <= i32::MAX as i64 => p,
         _ => return false,
     };
@@ -155,7 +155,7 @@ fn num_or_0(v: &Value) -> f64 {
 
 /// ~/.claude/sessions/<pid>.json of a running Claude Code.
 pub fn claude_session(app: &App, pid: &Value) -> Option<Value> {
-    let p = py_int(pid)?;
+    let p = to_int(pid)?;
     read_json_file(&format!("{}/{}.json", app.paths.claude_sessions, p)).filter(|v| v.is_object())
 }
 
@@ -166,7 +166,7 @@ pub fn claude_transcript(app: &App, session_id: &Value, cwd: &Value) -> Option<S
     let sid = session_id.as_str()?;
     if cwd.truthy() {
         if let Some(c) = cwd.as_str() {
-            let p = format!("{}/{}/{}.jsonl", app.paths.claude_projects, crate::py::dashed(c), sid);
+            let p = format!("{}/{}/{}.jsonl", app.paths.claude_projects, crate::util::dashed(c), sid);
             if Path::new(&p).exists() {
                 return Some(p);
             }
@@ -260,10 +260,10 @@ pub fn transcript_title(app: &App, path: &str) -> Value {
     title
 }
 
-/// The latest cua-driver call in a Claude transcript that named a window, plus recent actions.
-pub fn last_cua_call(app: &App, path: &str) -> Option<Map> {
+/// The latest driver call in a Claude transcript that named a window, plus recent actions.
+pub fn last_driver_call(app: &App, path: &str) -> Option<Map> {
     let size = std::fs::metadata(path).ok()?.len();
-    if let Some((s, hit)) = lock(&app.caches.last_cua).get(path) {
+    if let Some((s, hit)) = lock(&app.caches.last_driver_call).get(path) {
         if *s == size {
             return hit.clone();
         }
@@ -275,7 +275,8 @@ pub fn last_cua_call(app: &App, path: &str) -> Option<Map> {
     let (mut found, mut events): (Option<Map>, Vec<Value>) = (None, Vec::new());
     let empty = Value::Object(Map::new());
     for raw in data.split(|&c| c == b'\n').rev() {
-        if memmem::find(raw, b"mcp__cua").is_none() {
+        // Every driver tool's name has this in it (see driver_tool).
+        if memmem::find(raw, b"driver__").is_none() {
             continue;
         }
         let e = match parse_bytes(raw) {
@@ -294,7 +295,7 @@ pub fn last_cua_call(app: &App, path: &str) -> Option<Map> {
                 if !b.is_object() || b.get("type").as_str() != Some("tool_use") {
                     continue;
                 }
-                let tool = match cua_tool(b.get("name").as_str().unwrap_or("")) {
+                let tool = match driver_tool(b.get("name").as_str().unwrap_or("")) {
                     Some(t) => t,
                     None => continue,
                 };
@@ -336,7 +337,7 @@ pub fn last_cua_call(app: &App, path: &str) -> Option<Map> {
         f.insert("events", events);
         f
     });
-    lock(&app.caches.last_cua).insert(path.to_string(), (size, result.clone()));
+    lock(&app.caches.last_driver_call).insert(path.to_string(), (size, result.clone()));
     result
 }
 
@@ -361,7 +362,7 @@ fn codex_rollout(app: &App, pid: &Value, cwd: &Value) -> Option<String> {
     let started = ps_started(&py_str(pid)).unwrap_or(0.0);
     let mut best: Option<(String, f64)> = None;
     for day in 0..2 {
-        let folder = match crate::py::day_folder(now() - day as f64 * 86400.0) {
+        let folder = match crate::util::day_folder(now() - day as f64 * 86400.0) {
             Some(f) => f,
             None => continue,
         };
@@ -402,13 +403,13 @@ fn process_started(app: &App, pid: &Value) -> Option<f64> {
             return *s;
         }
     }
-    let start = py_int(pid).and_then(|p| ps_started(&p.to_string()));
+    let start = to_int(pid).and_then(|p| ps_started(&p.to_string()));
     lock(&app.caches.started).insert(key, (start, now()));
     start
 }
 
-/// The step transcript of the agy conversation a process (or a finished Raycast run) worked in: the
-/// first one begun after it started.
+/// The step transcript of the agy conversation a process worked in (once it has ended, by when its
+/// tap started): the first one begun after it started.
 fn agy_transcript(app: &App, pid: &Value, started: &Value) -> Option<String> {
     let from_pid = if pid.truthy() { process_started(app, pid).filter(|s| *s != 0.0) } else { None };
     let start = match from_pid {
@@ -469,7 +470,7 @@ fn agent_name(kind: &str) -> Option<&'static str> {
     })
 }
 
-/// The agent cursor's color is the cua-driver palette entry named by the session label's last digit.
+/// The agent cursor's color is the driver's palette entry named by the session label's last digit.
 fn color_of(session: &str) -> &'static str {
     let s = session.strip_suffix('\n').unwrap_or(session);
     let mut it = s.chars().rev();
@@ -479,10 +480,6 @@ fn color_of(session: &str) -> &'static str {
     }
 }
 
-fn chars_between(s: &str, from: usize, to: usize) -> String {
-    s.chars().skip(from).take(to.saturating_sub(from)).collect()
-}
-
 fn label_of(app: &App, a: &Map) -> (String, &'static str) {
     let session_v = a.at("last").get("session");
     let session = if session_v.truthy() { py_str(session_v) } else { String::new() };
@@ -490,13 +487,7 @@ fn label_of(app: &App, a: &Map) -> (String, &'static str) {
     let kind = if a.at("agent").truthy() { py_str(a.at("agent")) } else { "agent".to_string() };
     let name = agent_name(&kind).map(String::from).unwrap_or_else(|| kind.clone());
     if a.at("feed_only").truthy() {
-        return (format!("cua-driver · {}", if session.is_empty() { "unnamed session" } else { &session }), color);
-    }
-    if a.at("run").truthy() {
-        // started by the Raycast Agent command: …/20261208-142406-claude
-        let run = py_str(a.at("run"));
-        let base = run.rsplit('/').next().unwrap_or("");
-        return (format!("{} · Raycast {}:{}", name, chars_between(base, 9, 11), chars_between(base, 11, 13)), color);
+        return (format!("deskmate-driver · {}", if session.is_empty() { "unnamed session" } else { &session }), color);
     }
     if kind == "claude" {
         if let Some(cs) = claude_session(app, a.at("agent_pid")) {
@@ -578,6 +569,10 @@ fn find_agents(app: &App, now: f64) -> Vec<Map> {
         if !s.at("last").truthy() || now - num_or_0(s.at("busy")) > RECENT {
             continue;
         }
+        // A task the app started itself (agy's driver can run through a tap) shows under its tasks.
+        if s.at("cwd").as_str() == Some(app.paths.app_agents_dir.as_str()) {
+            continue;
+        }
         let tap = match pct_d(s.at("tap_pid")) {
             Some(t) => t,
             None => continue,
@@ -595,7 +590,7 @@ fn find_agents(app: &App, now: f64) -> Vec<Map> {
             found.put(key, a);
         }
     }
-    // Claude Code sessions whose cua-driver doesn't go through the tap: read the transcript instead.
+    // Claude Code sessions whose driver doesn't go through the tap: read the transcript instead.
     let mut seen: Vec<String> = Vec::new();
     for f in list_dir(&app.paths.claude_sessions, false, |n| n.ends_with(".json")) {
         let cs = match read_json_file(&f) {
@@ -620,7 +615,7 @@ fn find_agents(app: &App, now: f64) -> Vec<Map> {
         if mtime(&path).map_or(true, |m| now - m > RECENT) {
             continue;
         }
-        let hit = match last_cua_call(app, &path) {
+        let hit = match last_driver_call(app, &path) {
             Some(h) => h,
             None => continue,
         };
@@ -638,7 +633,7 @@ fn find_agents(app: &App, now: f64) -> Vec<Map> {
         });
     }
     // Claude Code sessions that have ended: their session file goes with the process, their transcript
-    // stays. One that used cua-driver within RECENT is still listed, as finished, so it can be read back.
+    // stays. One that used a driver within RECENT is still listed, as finished, so it can be read back.
     for (_, a) in &found.0 {
         if let Some(sid) = a.at("claude_session_id").as_str() {
             seen.push(sid.to_string());
@@ -651,7 +646,7 @@ fn find_agents(app: &App, now: f64) -> Vec<Map> {
         if seen.iter().any(|s| s == sid) || dir == app.paths.app_transcripts {
             continue;
         }
-        let hit = match last_cua_call(app, &path) {
+        let hit = match last_driver_call(app, &path) {
             Some(h) => h,
             None => continue,
         };
@@ -712,39 +707,11 @@ pub fn pick(app: &App, want: Option<&str>) -> (Arc<Vec<Map>>, Option<Map>) {
 
 // ───────────────────────── conversations ─────────────────────────
 
-fn run_log_text(a: &Map) -> Option<String> {
-    if !a.at("run").truthy() {
-        return None;
-    }
-    let log = format!("{}.log", py_str(a.at("run")));
-    let bytes = std::fs::read(&log).ok()?;
-    let text = String::from_utf8_lossy(&bytes);
-    Some(text.replace("\r\n", "\n").replace('\r', "\n"))
-}
-
-fn run_log_task(a: &Map) -> Option<String> {
-    let text = run_log_text(a)?;
-    text.split('\n').find_map(|line| line.strip_prefix("task: ").map(String::from))
-}
-
-fn run_log_result(a: &Map) -> Option<String> {
-    let text = run_log_text(a)?;
-    let marker = "----- 结果 -----";
-    let after = &text[text.find(marker)? + marker.len()..];
-    let body = match after.rfind("\n[") {
-        Some(i) => &after[..i],
-        None => after,
-    };
-    Some(strip(body).to_string())
-}
-
-fn run_log_head(a: &Map) -> Map {
-    if let Some(task) = run_log_task(a).filter(|t| !t.is_empty()) {
-        return obj! { "role" => "user", "text" => task, "time" => a.at("started") };
-    }
+/// What heads the actions of an agent whose conversation the service can't read.
+fn actions_note(a: &Map) -> Map {
     let text = if a.at("feed_only").truthy() {
         "This cursor doesn't belong to a Claude, Codex or agy session on this Mac, so its conversation and thinking \
-         can't be shown. Below are the actions it took through cua-driver"
+         can't be shown. Below are the actions it took through Deskmate Driver"
             .to_string()
     } else {
         let name = a.at("agent").as_str().and_then(agent_name).unwrap_or("this agent");
@@ -753,13 +720,13 @@ fn run_log_head(a: &Map) -> Map {
     obj! { "role" => "note", "text" => text, "time" => a.at("started") }
 }
 
-/// An agent whose conversation the service can't read: the Raycast task, the actions, the result.
-/// Kept per agent and only ever added to; the feed and the tap themselves keep only recent actions.
-fn run_log_items<R>(app: &App, a: &Map, f: impl FnOnce(&[Map]) -> R) -> R {
+/// An agent whose conversation the service can't read: a note, then the actions it took. Kept per
+/// agent and only ever added to; the feed and the tap themselves keep only recent actions.
+fn action_items<R>(app: &App, a: &Map, f: impl FnOnce(&[Map]) -> R) -> R {
     let mut logs = lock(&app.caches.action_logs);
     let kept: &mut ActionLog = logs.entry(Key::of(a.at("id"))).or_default();
     if kept.items.is_empty() {
-        kept.items.push(run_log_head(a));
+        kept.items.push(actions_note(a));
     }
     if let Value::Array(events) = a.at("events") {
         for ev in events.iter().filter(|e| e.is_object()) {
@@ -770,18 +737,12 @@ fn run_log_items<R>(app: &App, a: &Map, f: impl FnOnce(&[Map]) -> R) -> R {
             }
         }
     }
-    if !kept.done {
-        if let Some(result) = run_log_result(a).filter(|r| !r.is_empty()) {
-            kept.items.push(obj! { "role" => "assistant", "text" => result, "time" => Value::Null });
-            kept.done = true;
-        }
-    }
     f(&kept.items)
 }
 
 fn not_recorded_note(kind: Option<&str>, n: usize) -> Option<String> {
     match kind {
-        Some("claude") => Some(format!("Thinking recorded as time only: {}. Claude Code leaves thinking out of its log unless thinking summaries are on (CLAUDE_CODE_THINKING_DISPLAY=summarized, which the zenius sidebar sets for its own Claude).", n)),
+        Some("claude") => Some(format!("Thinking recorded as time only: {}. Claude Code leaves thinking out of its log unless thinking summaries are on (CLAUDE_CODE_THINKING_DISPLAY=summarized, which Deskmate sets for the Claude tasks it starts).", n)),
         Some("codex") => Some(format!("Reasoning recorded as time only: {}. Codex stores its reasoning encrypted, so only the parts with a summary can be shown (set model_reasoning_summary to get one for every part).", n)),
         _ => None,
     }
@@ -808,7 +769,7 @@ pub fn conversation<R>(app: &App, a: &Map, f: impl FnOnce(&[Map], Option<String>
     };
     let path = match path {
         Some(p) => p,
-        None => return run_log_items(app, a, |items| f(items, None, None)),
+        None => return action_items(app, a, |items| f(items, None, None)),
     };
     let tr = lock(&app.caches.transcripts)
         .entry(path.clone())
@@ -823,8 +784,8 @@ pub fn conversation<R>(app: &App, a: &Map, f: impl FnOnce(&[Map], Option<String>
     if tr.not_recorded > 0 {
         notes.extend(not_recorded_note(kind, tr.not_recorded));
     }
-    // Working: Claude Code says so in its session file; a Raycast run works while its process lives;
-    // Codex's and agy's logs say when a turn begins and ends.
+    // Working: Claude Code says so in its session file (without one, while its process lives); Codex's
+    // and agy's logs say when a turn begins and ends.
     let working = if kind == Some("claude") {
         match claude_session(app, pid) {
             Some(cs) if cs.get("status").truthy() => cs.get("status").as_str() == Some("busy"),

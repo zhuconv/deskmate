@@ -162,7 +162,7 @@ function TaskComposer(props: { draft: Signal<string>; kind: Signal<AgentKind | n
       </ChatComposerQueue>
     </If>
   );
-  // The agent, model and effort, as zenius picks them: a new task's agent, or the task's model and effort.
+  // The agent, model and effort: a new task's agent, or the task's model and effort.
   const composerBox = signal<ViewRef | null>(null);
   const agentChoice = (
     <ModelPicker task={() => (choosingNew() ? null : task())} kind={newKind} onKind={(next) => kind.set(next)} kinds={kinds}

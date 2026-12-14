@@ -65,7 +65,7 @@ export function useLive() {
     const h = w && working() && !held() ? heldOn(w.pid, w.windowId) : null;
     return h?.state === "asking" ? h : null;
   };
-  // A task the app started can always be held back; a terminal's agent only on the patched driver.
+  // A task the app started can always be held back; a terminal's agent only on Deskmate Driver.
   const canTakeOver = () => (task() ? working() : !!currentControl() && working());
   const where = () => {
     const i = info();

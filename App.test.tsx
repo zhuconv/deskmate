@@ -14,12 +14,12 @@ const WINDOW = { pid: 1, window_id: 2, app: "Expenses", title: "Expense report",
 
 // Who holds the window: the person's Take over makes it theirs until they hand it back.
 let held: string | null = null;
-// The patched driver's question after the person used the agent's window: until when it waits for their answer.
+// Deskmate Driver's question after the person used the agent's window: until when it waits for their answer.
 let askingUntil: number | null = null;
 
 function heldList() {
-  if (held) return [{ ns: "cua-driver-local", pid: 1, window_id: 2, state: held, since_ms: NOW * 1000 }];
-  if (askingUntil) return [{ ns: "cua-driver-local", pid: 1, window_id: 2, state: "asking", asks_until_ms: askingUntil, since_ms: NOW * 1000 }];
+  if (held) return [{ ns: "deskmate-driver", pid: 1, window_id: 2, state: held, since_ms: NOW * 1000 }];
+  if (askingUntil) return [{ ns: "deskmate-driver", pid: 1, window_id: 2, state: "asking", asks_until_ms: askingUntil, since_ms: NOW * 1000 }];
   return [];
 }
 
@@ -38,7 +38,7 @@ function state() {
     now: NOW, agents, selected: "claude-1",
     view: { pid: 1, window_id: 2, seq: 5, time: NOW, age: 0, bounds: { x: 0, y: 0, width: 800, height: 500 } },
     cursor: { fx: 0.5, fy: 0.5, visible: true, color: "#7c5cff", clicks: [] },
-    control: { ns: "cua-driver", pid: 1, window_id: 2, held: held ? { state: held } : askingUntil ? { state: "asking" } : null, error: null },
+    control: { ns: "deskmate-driver", pid: 1, window_id: 2, held: held ? { state: held } : askingUntil ? { state: "asking" } : null, error: null },
     held: heldList(),
   };
 }
@@ -71,7 +71,7 @@ function setUp(chatStub: (request: StubRequest) => StubResponse = chat) {
       [`GET ${BASE}api/front`]: { body: { pid: 1 } },
       [`POST ${BASE}api/front`]: { body: { ok: true, error: null, window: WINDOW } },
       [`POST ${BASE}api/control`]: control,
-      [`POST ${BASE}api/watch`]: { body: { ok: true, daemons: ["cua-driver-local"] } },
+      [`POST ${BASE}api/watch`]: { body: { ok: true, daemons: ["deskmate-driver"] } },
     },
   });
 }
@@ -191,7 +191,7 @@ test("asks the person who used the agent's window whether they take over, and le
   await app.press("id:ask-continue");
   await app.waitFor("text:Working", { timeout: 5000 });
   const sent = app.requests().filter((r) => r.url.endsWith("api/control")).map((r) => JSON.parse(r.body ?? "{}"));
-  expect(sent).toEqual([{ ns: "cua-driver-local", pid: 1, window_id: 2, action: "continue" }]);
+  expect(sent).toEqual([{ ns: "deskmate-driver", pid: 1, window_id: 2, action: "continue" }]);
   await app.waitUntil(() => !app.texts().includes("Claude paused: you used its window"));
 });
 
@@ -206,7 +206,7 @@ test("taking over from the question holds the window until the person hands it b
   await app.waitFor("id:live-card >> text:Take over", { timeout: 5000 });
   const sent = app.requests().filter((r) => r.url.endsWith("api/control")).map((r) => JSON.parse(r.body ?? "{}"));
   expect(sent.map((b) => b.action)).toEqual(["take", "release"]);
-  expect(sent[0].ns).toBe("cua-driver-local");
+  expect(sent[0].ns).toBe("deskmate-driver");
 });
 
 test("with no terminal session to follow, it opens on a new task and stops asking for a conversation", async () => {

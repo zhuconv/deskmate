@@ -1,14 +1,14 @@
 //! What a step, a thought and a user's message read as in the panel: the agent's tool calls in a
-//! few words (never the text typed), how a cua-driver call went, a thought's one-line title, the
-//! element names learned from the window snapshots an agent read. Ported from server.py one rule at
-//! a time; the regular expressions there are written out by hand here with Python's semantics.
+//! few words (never the text typed), how a driver call went, a thought's one-line title, the
+//! element names learned from the window snapshots an agent read. The same rules as the app's
+//! (src/labels.ts), with the regular expressions written out by hand.
 
 use crate::json::{parse_str, py_str, Map, Value};
 use crate::obj;
-use crate::py::{char_len, count, first_line, fmt_g, find_ci, is_space, is_word, join_ws, one_line, one_line_v, split_ws, strip, take_chars};
+use crate::util::{char_len, count, first_line, fmt_g, find_ci, is_space, is_word, join_ws, one_line, one_line_v, split_ws, strip, take_chars};
 use std::collections::HashMap;
 
-/// cua-driver's tools as a person would say them.
+/// The driver's tools as a person would say them.
 pub fn verb(tool: &str) -> Option<&'static str> {
     Some(match tool {
         "click" => "Click",
@@ -140,9 +140,13 @@ pub fn quiet(tool: &str) -> bool {
     QUIET.iter().any(|p| tool.starts_with(p))
 }
 
-/// `^mcp__cua[-_]driver__(.+)$`: the cua-driver tool a call names.
-pub fn cua_tool(name: &str) -> Option<&str> {
-    let rest = name.strip_prefix("mcp__cua-driver__").or_else(|| name.strip_prefix("mcp__cua_driver__"))?;
+/// The MCP names of a driver's tools: Deskmate Driver's, and cua-driver's, which terminal sessions
+/// may still call (Codex writes `_` for `-`).
+const DRIVER_PREFIXES: [&str; 4] = ["mcp__deskmate-driver__", "mcp__deskmate_driver__", "mcp__cua-driver__", "mcp__cua_driver__"];
+
+/// `^mcp__(deskmate|cua)[-_]driver__(.+)$`: the driver tool a call names.
+pub fn driver_tool(name: &str) -> Option<&str> {
+    let rest = DRIVER_PREFIXES.iter().find_map(|p| name.strip_prefix(p))?;
     let rest = rest.strip_suffix('\n').unwrap_or(rest);
     if rest.is_empty() || rest.contains('\n') {
         None
@@ -172,7 +176,8 @@ fn is_typing(tool: &str) -> bool {
     matches!(tool, "type_text" | "set_value" | "browser_type" | "clipboard_write")
 }
 
-/// A few words about an action. Never the text being typed (same rule as cua-mcp-tap).
+/// A few words about an action, for a run whose conversation can't be read. Never the text being
+/// typed.
 pub fn describe(tool: &str, args: &Value) -> String {
     if is_typing(tool) {
         return match text_or_value(args) {
@@ -362,8 +367,8 @@ fn tree_rows(tree: &str) -> Vec<(i64, String, String, String)> {
 
 // ───────────────────────── steps ─────────────────────────
 
-/// A cua-driver call in a few words: Click button “7”, Type 5 characters, Choose File › Save.
-pub fn cua_label(tool: &Value, args: &Value, names: &Names) -> String {
+/// A driver call in a few words: Click button “7”, Type 5 characters, Choose File › Save.
+pub fn driver_label(tool: &Value, args: &Value, names: &Names) -> String {
     let empty = empty_obj();
     let args = if args.is_object() { args } else { &empty };
     let tool_s = tool.as_str();
@@ -388,7 +393,7 @@ pub fn cua_label(tool: &Value, args: &Value, names: &Names) -> String {
     if tool_s == Some("run_steps") {
         if let Value::Array(steps) = args.get("steps") {
             let parts: Vec<String> =
-                steps.iter().filter(|s| s.is_object()).map(|s| cua_label(s.get("tool"), s.get("args"), names)).collect();
+                steps.iter().filter(|s| s.is_object()).map(|s| driver_label(s.get("tool"), s.get("args"), names)).collect();
             if parts.len() == 1 {
                 return parts[0].clone();
             }
@@ -454,9 +459,9 @@ fn says_failed(first: &str) -> bool {
     error_first || has_word(first, "failed") || has_word(first, "refused")
 }
 
-/// How a cua-driver call went, from its result: done once it confirmed the effect, unconfirmed when
+/// How a driver call went, from its result: done once it confirmed the effect, unconfirmed when
 /// it sent the input but couldn't see it work, noop when nothing seemed to happen.
-pub fn cua_outcome(texts: &[String], is_error: bool) -> (&'static str, String) {
+pub fn driver_outcome(texts: &[String], is_error: bool) -> (&'static str, String) {
     let joined = texts.join("\n");
     let joined = strip(&joined);
     let first = one_line(first_line(joined), 160);
@@ -508,10 +513,10 @@ pub fn step_item(name: &Value, args: &Value, t: Option<f64>, names: &Names, home
     let empty = empty_obj();
     let args = if args.is_object() { args } else { &empty };
     let name_s = if name.truthy() { name.as_str().unwrap_or("") } else { "" };
-    if let Some(tool) = cua_tool(name_s) {
+    if let Some(tool) = driver_tool(name_s) {
         return obj! {
             "role" => "tool", "cua" => true, "name" => tool,
-            "what" => cua_label(&Value::Str(tool.to_string()), args, names), "time" => t,
+            "what" => driver_label(&Value::Str(tool.to_string()), args, names), "time" => t,
         };
     }
     let short = name_s.split("__").last().unwrap_or("");
@@ -710,24 +715,28 @@ pub fn exec_label(body: &str) -> (String, bool) {
         }
         from = next;
     }
-    // mcp__cua_driver__(\w+)
-    let mut cua: Vec<&str> = Vec::new();
+    // mcp__(deskmate|cua)_driver__(\w+): the driver's tools, as a script calls them
+    let mut driver_calls: Vec<&str> = Vec::new();
     let mut from = 0;
-    while let Some(i) = body[from..].find("mcp__cua_driver__") {
-        let at = from + i + 17;
+    while let Some((i, len)) = ["mcp__deskmate_driver__", "mcp__cua_driver__"]
+        .iter()
+        .filter_map(|p| body[from..].find(p).map(|i| (i, p.len())))
+        .min()
+    {
+        let at = from + i + len;
         let n = word_run(&body[at..]);
         if n > 0 {
-            if !cua.contains(&&body[at..at + n]) {
-                cua.push(&body[at..at + n]);
+            if !driver_calls.contains(&&body[at..at + n]) {
+                driver_calls.push(&body[at..at + n]);
             }
             from = at + n;
         } else {
             from = at;
         }
     }
-    if !cua.is_empty() {
+    if !driver_calls.is_empty() {
         let mut words: Vec<String> = Vec::new();
-        for x in cua.iter().take(6) {
+        for x in driver_calls.iter().take(6) {
             let w = verb(x).map(String::from).unwrap_or_else(|| x.to_string());
             if !words.contains(&w) {
                 words.push(w);
@@ -781,15 +790,7 @@ fn web_query(body: &str) -> Option<&str> {
     None
 }
 
-/// The task of a Raycast run: what follows `\n任务：`.
-pub fn after_task_marker(text: &str) -> &str {
-    match text.find("\n任务：") {
-        Some(i) => &text[i + "\n任务：".len()..],
-        None => text,
-    }
-}
-
-/// agy writes some tool-call arguments as JSON text: '"cua-driver"' for cua-driver.
+/// agy writes some tool-call arguments as JSON text: '"deskmate-driver"' for deskmate-driver.
 pub fn unquote(v: &Value) -> Value {
     if let Value::Str(s) = v {
         if s.starts_with('"') {
@@ -805,7 +806,7 @@ pub fn unquote(v: &Value) -> Value {
 pub fn same_label(a: &Value, b: &Value) -> bool {
     fn norm(v: &Value) -> String {
         let s = if v.truthy() { py_str(v) } else { String::new() };
-        crate::py::casefold(&split_ws(&s).collect::<Vec<_>>().join(" "))
+        crate::util::casefold(&split_ws(&s).collect::<Vec<_>>().join(" "))
     }
     a.truthy() && norm(a) == norm(b)
 }
@@ -828,10 +829,10 @@ mod tests {
     }
 
     #[test]
-    fn labels_cua_calls_with_learned_names() {
+    fn labels_driver_calls_with_learned_names() {
         let mut names = Names::default();
         names.learn(r#"{"snapshot_id": "s0eb", "tree_markdown": "- [3] AXButton \"Delete\"\n- [4] AXTextField (Search)\n- [5] AXGroup"}"#);
-        let label = |tool: &str, args: &str| cua_label(&Value::Str(tool.into()), &js(args).unwrap(), &names);
+        let label = |tool: &str, args: &str| driver_label(&Value::Str(tool.into()), &js(args).unwrap(), &names);
         assert_eq!(label("click", r#"{"element_token": "s0eb:3"}"#), "Click button “Delete”");
         assert_eq!(label("type_text", r#"{"element_token": "s0eb:4", "text": "abc"}"#), "Type 3 characters in text field “Search”");
         assert_eq!(label("click", r#"{"element_token": "s0eb:5"}"#), "Click item 5");
@@ -846,21 +847,21 @@ mod tests {
         // agy shows a snapshot as text
         let mut names = names;
         names.learn("\"snapshot_id\": \"s77\"\n[2] AXLink \"Home\"");
-        assert_eq!(cua_label(&"click".into(), &js(r#"{"element_token": "s77:2"}"#).unwrap(), &names), "Click link “Home”");
+        assert_eq!(driver_label(&"click".into(), &js(r#"{"element_token": "s77:2"}"#).unwrap(), &names), "Click link “Home”");
     }
 
     #[test]
     fn outcomes() {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
-        assert_eq!(cua_outcome(&s(&[r#"{"ok": true}"#]), false), ("done", String::new()));
-        assert_eq!(cua_outcome(&s(&[r#"{"effect": "unverifiable", "hint": "no change seen"}"#]), false), ("unconfirmed", "no change seen".into()));
-        assert_eq!(cua_outcome(&s(&[r#"{"effect": "suspected_noop", "escalation": {"reason": "same frame"}}"#]), false), ("noop", "same frame".into()));
-        assert_eq!(cua_outcome(&s(&[r#"{"ok": false, "error": "no such window"}"#]), false), ("failed", "no such window".into()));
-        assert_eq!(cua_outcome(&s(&["Error: it broke\nmore"]), false), ("failed", "Error: it broke".into()));
-        assert_eq!(cua_outcome(&s(&["the click failed."]), false), ("failed", "the click failed.".into()));
-        assert_eq!(cua_outcome(&s(&["unfailed things"]), false), ("done", String::new()));
-        assert_eq!(cua_outcome(&s(&["The user doesn't want to proceed"]), true).0, "stopped");
-        assert_eq!(cua_outcome(&s(&["boom"]), true), ("failed", "boom".into()));
+        assert_eq!(driver_outcome(&s(&[r#"{"ok": true}"#]), false), ("done", String::new()));
+        assert_eq!(driver_outcome(&s(&[r#"{"effect": "unverifiable", "hint": "no change seen"}"#]), false), ("unconfirmed", "no change seen".into()));
+        assert_eq!(driver_outcome(&s(&[r#"{"effect": "suspected_noop", "escalation": {"reason": "same frame"}}"#]), false), ("noop", "same frame".into()));
+        assert_eq!(driver_outcome(&s(&[r#"{"ok": false, "error": "no such window"}"#]), false), ("failed", "no such window".into()));
+        assert_eq!(driver_outcome(&s(&["Error: it broke\nmore"]), false), ("failed", "Error: it broke".into()));
+        assert_eq!(driver_outcome(&s(&["the click failed."]), false), ("failed", "the click failed.".into()));
+        assert_eq!(driver_outcome(&s(&["unfailed things"]), false), ("done", String::new()));
+        assert_eq!(driver_outcome(&s(&["The user doesn't want to proceed"]), true).0, "stopped");
+        assert_eq!(driver_outcome(&s(&["boom"]), true), ("failed", "boom".into()));
     }
 
     #[test]
@@ -875,6 +876,8 @@ mod tests {
         let it = step_item(&"mcp__other__thing".into(), &js("{}").unwrap(), None, &names, home);
         assert_eq!(it.at("what").as_str(), Some("thing"));
         assert_eq!(it.at("name").as_str(), Some("thing"));
+        let it = step_item(&"mcp__deskmate-driver__click".into(), &js(r#"{"x": 1, "y": 2}"#).unwrap(), None, &names, home);
+        assert_eq!((it.at("cua"), it.at("what").as_str()), (&Value::Bool(true), Some("Click (1, 2)")));
         let it = step_item(&"mcp__cua-driver__click".into(), &js(r#"{"x": 1, "y": 2}"#).unwrap(), None, &names, home);
         assert_eq!((it.at("cua"), it.at("what").as_str()), (&Value::Bool(true), Some("Click (1, 2)")));
         assert_eq!(short_path("/Users/me/a b/c/d/e", home), "~/a b/c/d/e");
@@ -891,14 +894,14 @@ mod tests {
         assert_eq!(clean_user("<command-name>/foo</command-name><command-args> a </command-args>"), Some("/foo a".into()));
         assert_eq!(clean_user("<local-command-stdout>x</local-command-stdout>"), None);
         assert_eq!(clean_user("see <pasted_content id=\"1\">\n  data</pasted_content> ok"), Some("see [Pasted content]\ndata ok".into()));
-        assert_eq!(after_task_marker("rules\n任务：do it"), "do it");
     }
 
     #[test]
     fn codex_scripts() {
         assert_eq!(exec_label("const a = await tools.exec_command({cmd: 'ls'}); await tools.exec_command({})"), ("Run 2 commands".into(), false));
         assert_eq!(exec_label("tools.web__run({q: 'rust json'})"), ("Search the web “rust json”".into(), false));
-        assert_eq!(exec_label("mcp__cua_driver__click(); mcp__cua_driver__click(); mcp__cua_driver__type_text()"), ("Run script: Click, Type".into(), true));
+        assert_eq!(exec_label("mcp__deskmate_driver__click(); mcp__deskmate_driver__click(); mcp__deskmate_driver__type_text()"), ("Run script: Click, Type".into(), true));
+        assert_eq!(exec_label("mcp__cua_driver__press_key(); mcp__deskmate_driver__click(); mcp__cua_driver__type_text()"), ("Run script: Press, Click, Type".into(), true));
         assert_eq!(exec_label("print(1)"), ("Run script".into(), false));
         assert_eq!(exec_label("mytools.view_image ( x )"), ("Run script".into(), false));
     }
@@ -907,7 +910,10 @@ mod tests {
     fn labels_compare_loosely() {
         assert!(same_label(&"Claude  Code-3".into(), &"claude code-3".into()));
         assert!(!same_label(&Value::Null, &Value::Null));
-        assert_eq!(cua_tool("mcp__cua_driver__click\n"), Some("click"));
-        assert_eq!(cua_tool("mcp__cua-driver__"), None);
+        assert_eq!(driver_tool("mcp__deskmate-driver__click"), Some("click"));
+        assert_eq!(driver_tool("mcp__deskmate_driver__get_window_state"), Some("get_window_state"));
+        assert_eq!(driver_tool("mcp__cua_driver__click\n"), Some("click"));
+        assert_eq!(driver_tool("mcp__cua-driver__"), None);
+        assert_eq!(driver_tool("mcp__other__click"), None);
     }
 }

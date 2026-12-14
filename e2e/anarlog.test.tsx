@@ -24,7 +24,7 @@ const TASK = [
   "meetings that already have notes: if you can't tell one from a calendar event that has none, don't open it.",
   "Then propose how to sort the meetings into folders: name each folder,",
   "list the meetings that go in it, and say in one sentence why. Only look and change nothing: don't create folders,",
-  "don't move, rename, delete or edit any meeting, and don't start a recording. Use only the cua-driver tools you",
+  "don't move, rename, delete or edit any meeting, and don't start a recording. Use only the deskmate-driver tools you",
   "were given and stay in the background; don't take over my mouse or keyboard, don't run shell commands, and don't",
   "read Anarlog's files or database. Keep Anarlog's window where it is: don't move or resize it, and don't add a",
   "display (agent_display), even from a script. If the window stops updating, or has to be uncovered for you to read",

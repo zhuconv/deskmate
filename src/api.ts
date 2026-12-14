@@ -13,7 +13,7 @@ export interface Agent {
   busy?: number | null;
   tapped?: boolean;
   ended?: number | boolean | null;
-  /** The window its latest cua-driver call acted on. */
+  /** The window its latest driver call acted on. */
   window?: { pid: number; window_id: number } | null;
 }
 
@@ -24,7 +24,7 @@ export interface Bounds {
   height: number;
 }
 
-/** A window as cua-driver lists it. */
+/** A window as the driver lists it. */
 export interface WindowInfo {
   pid: number;
   window_id: number;
@@ -43,7 +43,7 @@ export interface Control {
   error?: string | null;
 }
 
-/** A window the person holds, or is being asked about after using it (the patched driver's control state). */
+/** A window the person holds, or is being asked about after using it (Deskmate Driver's control state). */
 export interface Held {
   ns: string;
   pid: number;
@@ -157,7 +157,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 /** The person takes the window over, lets a paused agent go on, or hands the window back. */
 export type ControlAction = "take" | "continue" | "release";
 
-/** The window to act on; without `ns`, on every patched daemon (an app task's window). */
+/** The window to act on; without `ns`, on every Deskmate Driver daemon (an app task's window). */
 export interface ControlTarget {
   ns?: string | null;
   pid: number;
@@ -169,7 +169,7 @@ export function sendControl(target: ControlTarget, action: ControlAction): Promi
 }
 
 /** The windows held or asked about now, for the watch bar while an agent works. */
-/** Where the agent of an app task works now, as the patched driver saw its calls: each task's agent carries the
+/** Where the agent of an app task works now, as Deskmate Driver saw its calls: each task's agent carries the
  * task's tag on its driver connection, so this holds whatever tools it calls (a script names no window). */
 export interface DriverAgent {
   ns: string;
@@ -190,7 +190,7 @@ export function bringToFront(pid: number, windowId: number): Promise<{ ok: boole
 }
 
 /** Keeps the agent cursors above a window in sight for `seconds` while the person watches it (0 ends it).
- * Only a patched driver's daemon does this; on others the cursor fades between actions as usual. */
+ * Only Deskmate Driver's daemon does this; on others the cursor fades between actions as usual. */
 export function watchWindow(pid: number, windowId: number, seconds: number): Promise<{ ok: boolean; daemons?: string[]; error?: string }> {
   return post("api/watch", { pid, window_id: windowId, seconds });
 }
@@ -199,7 +199,7 @@ export function watchWindow(pid: number, windowId: number, seconds: number): Pro
  * (`returned` says what happened; null when it hadn't). With `onlyIfMoved`, the person hands the window back
  * after Take over instead: it stays enlarged unless they moved or resized it, and then the agent's next look
  * enlarges it again from where they left it. */
-/** A task's agent is done for now: the patched driver stops counting its windows as an agent's (the person's input
+/** A task's agent is done for now: Deskmate Driver stops counting its windows as an agent's (the person's input
  * there pauses nothing) and puts back every window it enlarged for that agent, scripts' included. */
 export function agentDone(tag: string): Promise<{ ok: boolean; returned?: unknown[]; error?: string }> {
   return post("api/agent-done", { tag });

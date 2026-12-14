@@ -1,4 +1,4 @@
-//! The patched cua-driver daemons' Unix sockets (line-delimited JSON): the person's own connection
+//! Deskmate Driver's daemon sockets (line-delimited JSON): the person's own connection
 //! (control_state, agent_windows and the human_* methods) and the read-only cursor feed. Neither
 //! names a session: the daemon gives the person's connection a session of its own and marks every
 //! call human-origin, so no agent cursor is drawn for it and the feed never shows it.
@@ -6,7 +6,7 @@
 use crate::app::lock;
 use crate::json::{dumps, parse_bytes, py_eq, Key, Map, Value};
 use crate::obj;
-use crate::py::{now, os_error, parse_int};
+use crate::util::{now, os_error, parse_int};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -29,7 +29,7 @@ pub fn daemon_pid(home: &str, ns: &str) -> Option<i64> {
 #[derive(Debug)]
 pub struct AskError(pub String);
 
-/// The person's own connection to one patched daemon.
+/// The person's own connection to one driver daemon.
 pub struct PersonLink {
     home: String,
     pub ns: String,
@@ -223,8 +223,8 @@ fn feed_what(ev: &Value) -> Option<String> {
     Some([d, t].into_iter().flatten().collect::<Vec<_>>().join(" · "))
 }
 
-/// One daemon's read-only cursor feed, read straight from its socket (method `cursor_feed`, a patched
-/// driver). The connection names no session and can't act, and nothing is started: with no daemon
+/// One daemon's read-only cursor feed, read straight from its socket (method `cursor_feed`, Deskmate
+/// Driver's). The connection names no session and can't act, and nothing is started: with no daemon
 /// running, nothing is read. Cursors are numbered by the feed and carry the public session label, the
 /// window they are pinned above and their latest 60 Hz move.
 pub struct CursorFeed {

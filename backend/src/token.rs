@@ -30,7 +30,7 @@ pub fn read_token(cache: &str) -> std::io::Result<String> {
     let path = format!("{}/token", cache);
     if let Ok(bytes) = std::fs::read(&path) {
         if let Ok(s) = String::from_utf8(bytes) {
-            let t = crate::py::strip(&s);
+            let t = crate::util::strip(&s);
             if looks_right(t) {
                 return Ok(t.to_string());
             }

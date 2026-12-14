@@ -1,9 +1,9 @@
-// How a step reads: cua-driver calls and the agents' own tools in a few words.
-// The same as the backend's (backend/src/labels.rs: cua_label, step_item, cua_outcome, thought_title),
+// How a step reads: the driver's calls and the agents' own tools in a few words.
+// The same as the backend's (backend/src/labels.rs: driver_label, step_item, driver_outcome, thought_title),
 // so a task the app started reads the same as one started in a terminal.
 import type { Item, StepStatus } from "./api";
 
-/** cua-driver's tools as a person would say them. Never the text typed. */
+/** The driver's tools as a person would say them. Never the text typed. */
 export const VERBS: Record<string, string> = {
   click: "Click", double_click: "Double-click", right_click: "Right-click", move_cursor: "Move cursor",
   type_text: "Type", set_value: "Fill in", press_key: "Press", hotkey: "Press", scroll: "Scroll",
@@ -34,7 +34,9 @@ const ROLE_WORDS: Record<string, string> = {
 };
 
 const TYPING = new Set(["type_text", "set_value", "browser_type", "clipboard_write"]);
-const CUA_TOOL = /^mcp__cua[-_]driver__(.+)$/;
+/** A driver tool's MCP name: Deskmate Driver's, or cua-driver's as terminal sessions may still call it (Codex writes
+ * `_` for `-`). */
+const DRIVER_TOOL = /^mcp__(?:deskmate|cua)[-_]driver__(.+)$/;
 const TREE_ROW = /\[(\d+)\] (AX\w+)(?: "([^"\n]*)"| \(([^)\n]*)\))?/g;
 const SNAPSHOT = /"snapshot_id"\s*:\s*"(s[0-9a-f]+)"/;
 const STOPPED = /interrupted|doesn't want to proceed|was cancell?ed|turn was cancell?ed/i;
@@ -102,8 +104,11 @@ function count(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-/** A cua-driver call in a few words: Click button “7”, Type 5 characters, Choose File › Save. */
-export function cuaLabel(tool: string, raw: unknown, names: Names): string {
+/** Whether a tool's name is a driver's (see DRIVER_TOOL). */
+export const isDriverTool = (name: string) => DRIVER_TOOL.test(name ?? "");
+
+/** A driver call in a few words: Click button “7”, Type 5 characters, Choose File › Save. */
+export function driverLabel(tool: string, raw: unknown, names: Names): string {
   const args = (raw && typeof raw === "object" ? raw : {}) as Args;
   const verb = VERBS[tool] ?? tool ?? "";
   const target = args.element_token ? names.of(args.element_token) : "";
@@ -113,7 +118,7 @@ export function cuaLabel(tool: string, raw: unknown, names: Names): string {
   }
   if (tool === "run_steps" && Array.isArray(args.steps)) {
     const parts = (args.steps as Args[]).filter((s) => s && typeof s === "object")
-      .map((s) => cuaLabel(String(s.tool), s.args, names));
+      .map((s) => driverLabel(String(s.tool), s.args, names));
     if (parts.length === 1) return parts[0];
     return `${parts.length} steps: ` + parts.slice(0, 3).join(", ") + (parts.length > 3 ? "…" : "");
   }
@@ -129,11 +134,11 @@ export function cuaLabel(tool: string, raw: unknown, names: Names): string {
   return verb;
 }
 
-/** A tool call as one row: cua-driver's in its words, the agent's own by what it names. */
+/** A tool call as one row: the driver's in its words, the agent's own by what it names. */
 export function stepItem(name: string, raw: unknown, time: number, names: Names, home: string): Item {
   const args = (raw && typeof raw === "object" ? raw : {}) as Args;
-  const m = CUA_TOOL.exec(name ?? "");
-  if (m) return { role: "tool", cua: true, name: m[1], what: cuaLabel(m[1], args, names), time };
+  const m = DRIVER_TOOL.exec(name ?? "");
+  if (m) return { role: "tool", cua: true, name: m[1], what: driverLabel(m[1], args, names), time };
   const short = (name ?? "").split("__").pop() ?? "";
   // Claude Code loads MCP tools on demand: name the tools it loaded, as their own rows will.
   const select = short === "ToolSearch" && typeof args.query === "string" ? /^select:(.+)$/.exec(args.query) : null;
@@ -153,13 +158,14 @@ export function stepItem(name: string, raw: unknown, time: number, names: Names,
   return { role: "tool", cua: false, name: short, tip, what: `${verb} ${oneLine(what, 90)}`.trim() || short, time };
 }
 
-// `cua-driver call <tool> '<json>'` as the cua-driver skill's shell route writes it (also the dev build's name).
-const CLI_CALL = /(?:^|[\s;&|(`])(?:[\w./~-]*\/)?cua-driver(?:-local)?\s+call\b/g;
+// `deskmate-driver call <tool> '<json>'` as the driver skill's shell route writes it (`cua-driver call` too, as
+// terminal sessions may still write it).
+const CLI_CALL = /(?:^|[\s;&|(`])(?:[\w./~-]*\/)?(?:deskmate|cua)-driver\s+call\b/g;
 const CLI_VALUED = new Set(["--socket", "--screenshot-out-file"]);
 
-/** The first cua-driver call a shell command makes, and how many it makes: the step reads as that call. */
-export function cuaFromShell(command: string): { tool: string; args: unknown; calls: number } | null {
-  if (!command.includes("cua-driver")) return null;
+/** The first driver call a shell command makes, and how many it makes: the step reads as that call. */
+export function driverFromShell(command: string): { tool: string; args: unknown; calls: number } | null {
+  if (!command.includes("-driver")) return null;
   const found = [...command.matchAll(CLI_CALL)];
   if (!found.length) return null;
   let rest = command.slice((found[0].index ?? 0) + found[0][0].length);
@@ -205,9 +211,9 @@ export function cuaFromShell(command: string): { tool: string; args: unknown; ca
   return { tool, args, calls: found.length };
 }
 
-/** How a cua-driver call went, from its result: done once it confirmed the effect, unconfirmed when it
+/** How a driver call went, from its result: done once it confirmed the effect, unconfirmed when it
  * sent the input but couldn't see it work, noop when nothing seemed to happen. */
-export function cuaOutcome(texts: string[], isError: boolean): { status: StepStatus; detail: string } {
+export function driverOutcome(texts: string[], isError: boolean): { status: StepStatus; detail: string } {
   const joined = texts.join("\n").trim();
   const first = oneLine(joined.split("\n")[0], 160);
   if (isError) return { status: STOPPED.test(joined) ? "stopped" : "failed", detail: first };

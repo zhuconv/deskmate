@@ -1,5 +1,4 @@
-// Each agent's model and effort, handled as zenius's agent sidebar handles them (AgentService.sys.mjs and panel.js in
-// Zen's chrome/JS/agent-sidebar). A session reports its settings as ACP config options: `model`, and the effort under
+// Each agent's model and effort. A session reports its settings as ACP config options: `model`, and the effort under
 // its agent's own name. The app keeps the last ones each agent reported, so the picker offers an agent's models before
 // a task of it runs, and the person's picks, across launches: the agent new tasks start, a model per agent, and an
 // effort per model, so going back to a model brings back its effort.
@@ -109,7 +108,7 @@ export function concreteModel(option: ConfigOption, value: string): string {
   return namedDefault(option) ?? newestModels(choices)[0]?.value ?? value;
 }
 
-/** The family of an agent's models, the name on the picker's bar (zenius's familyOf). */
+/** The family of an agent's models, the name on the picker's bar. */
 export const familyOf = (kind: AgentKind): string =>
   ({ claude: "Claude", codex: "GPT", agy: "Gemini", test: "Test" })[kind];
 
@@ -204,9 +203,9 @@ export function rememberPick(kind: AgentKind, model: string, effort: string | nu
 const learning = new Set<AgentKind>();
 
 /** An agent's models for the picker when none of its sessions has reported them yet, where its family would offer
- * only the agent's name: a session opens only to read them, and closes (zenius's learnOptions). No prompt goes out,
- * and the session gets no MCP server. Once per agent while the app runs, so an agent that can't start here isn't
- * started again each time the picker opens; a task on it still says why. */
+ * only the agent's name: a session opens only to read them, and closes. No prompt goes out, and the session gets no
+ * MCP server. Once per agent while the app runs, so an agent that can't start here isn't started again each time the
+ * picker opens; a task on it still says why. */
 export function learnOptions(kind: AgentKind) {
   if (learning.has(kind)) return;
   learning.add(kind);

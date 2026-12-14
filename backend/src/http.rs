@@ -7,7 +7,7 @@ use crate::api;
 use crate::app::App;
 use crate::json::{dumps, dumps_ascii, parse_bytes, repr_str, type_name, Map, Value};
 use crate::obj;
-use crate::py::{is_space, parse_float, parse_int, split_ws, take_chars};
+use crate::util::{is_space, parse_float, parse_int, split_ws, take_chars};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
@@ -55,7 +55,7 @@ fn reason(code: u16) -> &'static str {
 }
 
 fn http_date() -> String {
-    let t = crate::py::now() as libc::time_t;
+    let t = crate::util::now() as libc::time_t;
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     unsafe { libc::gmtime_r(&t, &mut tm) };
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -325,7 +325,7 @@ fn get(app: &App, req: &Request) -> Response {
             }
         }
         "api/held" => json(obj! {
-            "now" => crate::py::now(), "held" => api::all_held(app), "agents" => api::all_agent_windows(app),
+            "now" => crate::util::now(), "held" => api::all_held(app), "agents" => api::all_agent_windows(app),
         }),
         "api/window" => {
             let pid = parse_int(first(&q, "pid").unwrap_or(""));

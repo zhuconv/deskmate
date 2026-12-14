@@ -1,5 +1,5 @@
 //! Whole-service tests: a home folder of their own (logs of each kind, tap files, session files), a
-//! fake patched daemon on a Unix socket, a fake cua-driver on pipes, and requests through the real
+//! fake driver daemon on a Unix socket, a fake driver on pipes, and requests through the real
 //! HTTP loop. Nothing here reaches the real daemon, the real driver or this Mac's windows.
 
 use crate::app::{lock, App, Config};
@@ -7,8 +7,8 @@ use crate::daemon::{CursorFeed, PersonLink};
 use crate::driver::fake;
 use crate::json::{dumps, parse_bytes, parse_str, Map, Value};
 use crate::obj;
-use crate::py::now;
 use crate::readers::{Kind, Transcript};
+use crate::util::now;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::net::UnixListener;
@@ -82,7 +82,7 @@ fn app_in(home: &str, port: u16, keep_ended: bool) -> (Arc<App>, Arc<Mutex<Vec<(
     (Arc::new(app), calls)
 }
 
-// ───────────────────────── a fake patched daemon ─────────────────────────
+// ───────────────────────── a fake driver daemon ─────────────────────────
 
 struct FakeDaemon {
     requests: Arc<Mutex<Vec<Value>>>,
@@ -226,7 +226,7 @@ fn claude_transcript_items() {
         obj! { "type" => "assistant", "timestamp" => t("05.000"), "message" => obj! { "content" => vec![
             Value::Object(obj! { "type" => "thinking", "thinking" => "I should open Notes first. Then type." }),
             Value::Object(obj! { "type" => "text", "text" => "Opening Notes." }),
-            Value::Object(obj! { "type" => "tool_use", "id" => "tu1", "name" => "mcp__cua-driver__get_window_state", "input" => obj! { "pid" => 501i64, "window_id" => 77i64 } }),
+            Value::Object(obj! { "type" => "tool_use", "id" => "tu1", "name" => "mcp__deskmate-driver__get_window_state", "input" => obj! { "pid" => 501i64, "window_id" => 77i64 } }),
         ] } },
         obj! { "type" => "user", "timestamp" => t("07.000"), "message" => obj! { "content" => vec![Value::Object(obj! {
             "type" => "tool_result", "tool_use_id" => "tu1",
@@ -262,7 +262,7 @@ fn claude_transcript_items() {
     // Read on: only the new line, and a result for an earlier call updates it.
     append(&path, &line(obj! { "type" => "assistant", "timestamp" => t("12.500"), "message" => obj! { "content" => vec![
         Value::Object(obj! { "type" => "thinking", "thinking" => "" }),
-        Value::Object(obj! { "type" => "tool_use", "id" => "tu5", "name" => "mcp__cua-driver__type_text", "input" => obj! { "text" => "milk" } })] } }));
+        Value::Object(obj! { "type" => "tool_use", "id" => "tu5", "name" => "mcp__deskmate-driver__type_text", "input" => obj! { "text" => "milk" } })] } }));
     tr.update();
     assert_eq!(tr.items.len(), 11, "an empty thought under a second long is left out");
     assert_eq!(tr.items[10].at("what").as_str(), Some("Type 4 characters"));
@@ -283,7 +283,7 @@ fn codex_rollout_items() {
             "arguments" => "await tools.exec_command({cmd: 'ls'}); await tools.exec_command({cmd: 'mv a b'})" }),
         ev("06.000", "response_item", obj! { "type" => "function_call_output", "call_id" => "c1", "output" => "Script completed\nok" }),
         ev("07.000", "response_item", obj! { "type" => "reasoning", "summary" => Vec::<Value>::new() }),
-        ev("07.500", "response_item", obj! { "type" => "function_call", "name" => "mcp__cua_driver__press_key", "call_id" => "c2", "arguments" => "{\"key\": \"return\"}" }),
+        ev("07.500", "response_item", obj! { "type" => "function_call", "name" => "mcp__deskmate_driver__press_key", "call_id" => "c2", "arguments" => "{\"key\": \"return\"}" }),
         ev("08.000", "event_msg", obj! { "type" => "agent_message", "message" => "Renamed." }),
         ev("08.100", "event_msg", obj! { "type" => "task_complete" }),
     ];
@@ -304,10 +304,10 @@ fn codex_rollout_items() {
 fn agy_transcript_items() {
     let t = |s: &str| format!("2026-12-13T10:00:{}Z", s);
     let lines = vec![
-        obj! { "type" => "USER_INPUT", "created_at" => t("00"), "content" => "<USER_REQUEST>house rules\n任务：Open Safari</USER_REQUEST>\n<meta/>" },
+        obj! { "type" => "USER_INPUT", "created_at" => t("00"), "content" => "<USER_REQUEST>Open Safari</USER_REQUEST>\n<meta/>" },
         obj! { "type" => "PLANNER_RESPONSE", "created_at" => t("03"), "thinking" => "Let me open it.", "content" => "",
             "tool_calls" => vec![Value::Object(obj! { "name" => "call_mcp_tool", "args" => obj! {
-                "ServerName" => "\"cua-driver\"", "ToolName" => "launch_app", "Arguments" => "{\"app\": \"Safari\"}" } }),
+                "ServerName" => "\"deskmate-driver\"", "ToolName" => "launch_app", "Arguments" => "{\"app\": \"Safari\"}" } }),
                 Value::Object(obj! { "name" => "view_file", "args" => obj! { "Path" => "/Users/me/a/b/c.txt" } })] },
         obj! { "type" => "GENERIC", "created_at" => t("04"), "status" => "DONE",
             "content" => "Created At: 2026-12-13T05:00:03-05:00\nCompleted At: 2026-12-13T05:00:04-05:00\n{\"ok\": true}" },
@@ -358,7 +358,7 @@ fn sample_home(name: &str) -> (String, u32) {
     write(&live, &[
         line(obj! { "type" => "user", "timestamp" => iso(70.0), "message" => obj! { "content" => "Tidy the dock" } }),
         line(obj! { "type" => "assistant", "timestamp" => iso(50.0), "message" => obj! { "content" => vec![Value::Object(obj! {
-            "type" => "tool_use", "id" => "x1", "name" => "mcp__cua-driver__click",
+            "type" => "tool_use", "id" => "x1", "name" => "mcp__deskmate-driver__click",
             "input" => obj! { "pid" => 501i64, "window_id" => 77i64, "x" => 3i64, "y" => 4i64, "session" => "claude-x-3" } })] } }),
         line(obj! { "type" => "user", "timestamp" => iso(49.0), "message" => obj! { "content" => vec![Value::Object(obj! {
             "type" => "tool_result", "tool_use_id" => "x1", "content" => "{\"ok\": true}" })] } }),
@@ -373,7 +373,7 @@ fn sample_home(name: &str) -> (String, u32) {
     let agents = format!("{}/Library/Caches/deskmate/agents", home);
     write(&format!("{}/1.json", agents), &dumps(&Value::Object(obj! {
         "tap_pid" => me as i64, "agent_pid" => 999999i64, "agent" => "codex", "started" => now() - 300.0, "cwd" => "/w/c",
-        "run" => Value::Null, "busy" => now() - 30.0,
+        "busy" => now() - 30.0,
         "last" => obj! { "time" => now() - 30.0, "tool" => "click", "session" => "codex-y-5", "pid" => 700i64, "window_id" => 99i64 },
         "cursor" => Value::Null, "events" => vec![Value::Object(obj! { "time" => now() - 30.0, "tool" => "click", "what" => "(1, 2)" })],
         "ended" => Value::Null })));
@@ -403,7 +403,7 @@ fn state_lists_agents_like_the_python() {
     assert_eq!(keys, ["now", "agents", "selected", "control", "held", "error", "events", "session"]);
     assert_eq!(s.at("selected").as_str(), Some(format!("tap-{}", me).as_str()));
     assert_eq!(s.at("session").as_str(), Some("codex-y-5"));
-    assert_eq!(s.at("control"), &Value::Null, "no patched daemon");
+    assert_eq!(s.at("control"), &Value::Null, "no driver daemon");
     assert_eq!(s.at("events").as_array().unwrap().len(), 1);
     // The stale tap file is gone; a run that keeps them leaves it.
     assert!(!std::path::Path::new(&format!("{}/Library/Caches/deskmate/agents/2.json", home)).exists());
@@ -411,6 +411,37 @@ fn state_lists_agents_like_the_python() {
     let (app2, _) = app_in(&home2, 1, true);
     crate::api::state_payload(&app2, None);
     assert!(std::path::Path::new(&format!("{}/Library/Caches/deskmate/agents/2.json", home2)).exists());
+}
+
+#[test]
+fn a_tap_run_is_listed_with_its_window_and_actions() {
+    let home = scratch("tap-run");
+    let me = std::process::id();
+    let agents_dir = format!("{}/Library/Caches/deskmate/agents", home);
+    let call = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"click\",\"arguments\":\
+                {\"pid\":501,\"window_id\":77,\"session\":\"agy-z-2\",\"x\":1,\"y\":2}}}\n";
+    let file = std::path::PathBuf::from(format!("{}/{}.json", agents_dir, me));
+    let code = crate::tap::run(&["/bin/cat".into()], std::io::Cursor::new(call.as_bytes().to_vec()), std::io::sink(), Some(file),
+        false, Duration::from_millis(300));
+    assert_eq!(code, 0);
+    // A task the app started, whose driver runs through a tap too: the app lists it among its tasks.
+    write(&format!("{}/3.json", agents_dir), &dumps(&Value::Object(obj! {
+        "tap_pid" => me as i64, "agent_pid" => 999998i64, "agent" => "agy", "started" => now() - 60.0,
+        "cwd" => format!("{}/Library/Application Support/io.github.zhuconv.deskmate/agents", home), "busy" => now() - 5.0,
+        "last" => obj! { "time" => now() - 5.0, "tool" => "click", "session" => "agy-q-1", "pid" => 600i64, "window_id" => 88i64 },
+        "events" => Vec::<Value>::new(), "ended" => Value::Null })));
+    let (app, _) = app_in(&home, 1, false);
+    let s = crate::api::state_payload(&app, None);
+    let agents = s.at("agents").as_array().unwrap();
+    let ids: Vec<&str> = agents.iter().map(|a| a.get("id").as_str().unwrap()).collect();
+    assert_eq!(ids, [format!("tap-{}", me).as_str()]);
+    assert_eq!(agents[0].get("tapped"), &Value::Bool(true));
+    assert_eq!(agents[0].get("window"), &Value::Object(obj! { "pid" => 501i64, "window_id" => 77i64 }));
+    assert!(agents[0].get("ended").as_number().is_some(), "the run is over");
+    assert_eq!(s.at("session").as_str(), Some("agy-z-2"));
+    let c = crate::api::chat_payload(&app, Some(&format!("tap-{}", me)), 0);
+    let items = c.body.at("items").as_array().unwrap();
+    assert_eq!(items[1].get("what").as_str(), Some("(1, 2)"));
 }
 
 #[test]
@@ -426,7 +457,7 @@ fn chat_payloads_and_long_poll() {
     assert_eq!(c.body.at("next"), &Value::Int(3));
     assert_eq!(c.body.at("live").get("phase").as_str(), Some("think"), "Claude Code says busy");
     assert!(c.live_sig.starts_with("think|"));
-    // A run the service can't read: the task note and the tap's actions.
+    // A run the service can't read: a note, then the tap's actions.
     let c = crate::api::chat_payload(&app, Some(&format!("tap-{}", me)), 0);
     let items = c.body.at("items").as_array().unwrap();
     assert_eq!(items[0].get("text").as_str(), Some("Can't see Codex's conversation. Below are the actions it took"));
@@ -515,7 +546,7 @@ fn cursor_feed_against_a_fake_daemon() {
     let s = crate::api::state_payload(&app, None);
     let a = &s.at("agents").as_array().unwrap()[0];
     assert_eq!(a.get("id").as_str(), Some("feed-a-1"));
-    assert_eq!(a.get("label").as_str(), Some("cua-driver · agent-9"));
+    assert_eq!(a.get("label").as_str(), Some("deskmate-driver · agent-9"));
     assert_eq!(a.get("color").as_str(), Some("#3b82f6"));
     assert_eq!(a.get("window"), &Value::Object(obj! { "pid" => 501i64, "window_id" => 77i64 }));
     assert_eq!(calls.lock().unwrap()[0], ("list_windows".to_string(), Value::Object(Map::new())));
@@ -526,7 +557,7 @@ fn takeover_through_http() {
     let home = scratch("http");
     let d = FakeDaemon::start(&home, "a", vec![]);
     let (app, _, port) = started(&home);
-    // An agent whose cursor the patched daemon shows: the app can take its window over.
+    // An agent whose cursor the driver daemon shows: the app can take its window over.
     app.feeds[0].event(&parse_str(r#"{"type": "state", "cursor": 3, "at_ms": 1000, "label": "agent-2", "window_id": 77, "track": {"samples": []}}"#).unwrap());
     app.feeds[0].event(&parse_str(&format!(r#"{{"type": "action", "cursor": 3, "at_ms": {}, "phase": "begin", "action": "click"}}"#, (now() * 1000.0) as i64)).unwrap());
     let s = get_json(port, "api/state");
@@ -623,7 +654,7 @@ fn http_checks_like_the_python() {
     let (code, body) = http(port, "GET", &format!("{}/api/chat?since=abc", tok), "", "");
     assert_eq!((code, body.as_str()), (500, r#"{"error": "invalid literal for int() with base 10: 'abc'"}"#));
     let r = post_json(port, "api/control", r#"{"pid": 1, "window_id": 2, "action": "take"}"#);
-    assert_eq!(r, Value::Object(obj! { "ok" => false, "error" => "no patched cua-driver daemon is running" }));
+    assert_eq!(r, Value::Object(obj! { "ok" => false, "error" => "Deskmate Driver isn't running" }));
     // The front window's long poll: at once for an old seq, held for the current one.
     let f = get_json(port, "api/front?after=-1&wait=8");
     assert_eq!(dumps(&f), r#"{"pid": null, "window_id": null, "bounds": null, "seq": 0}"#);

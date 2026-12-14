@@ -20,7 +20,7 @@
     "fs": {
       "read": [
         "${homeDir}/Library/Caches/deskmate",
-        "${homeDir}/Library/Caches/cua-driver-local"
+        "${homeDir}/Library/Caches/deskmate-driver"
       ],
       "write": [
         "${homeDir}/Library/Application Support/io.github.zhuconv.deskmate"
@@ -31,12 +31,12 @@
       "execute": [
         "/usr/bin/env",
         "/bin/chmod",
-        "/Applications/CuaDriverLocal.app/Contents/MacOS/cua-driver-local"
+        "/Applications/DeskmateDriver.app/Contents/MacOS/deskmate-driver"
       ],
       "env": [
         "DESKMATE_PORT",
         "DESKMATE_FAKE_AGENT",
-        "DESKMATE_PATCHED_DRIVER",
+        "DESKMATE_DRIVER",
         "DESKMATE_E2E",
         "DESKMATE_KEEP_VISIBLE",
         "USER",

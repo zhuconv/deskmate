@@ -371,7 +371,7 @@ def state(query):
                 clicks.append([t, *spot(j)])
         cursor = {"source": "feed", "key": "g%d" % k, "track": {"at": at, "samples": samples}, "fx": fx, "fy": fy,
                   "session": "reimburse", "color": a["color"], "pressed": False, "clicks": clicks, "visible": True}
-    control = {"ns": "cua-driver", "pid": a["pid"], "window_id": a["wid"],
+    control = {"ns": "deskmate-driver", "pid": a["pid"], "window_id": a["wid"],
                "held": {"state": HELD["state"]} if HELD["state"] and sel == LIVE else None, "frame": None, "error": None}
     agents = [{"id": key, "label": v["label"], "color": v["color"], "agent": v["agent"],
                "busy": v.get("busy", T0 - 400 if key != LIVE else now), "tapped": False, "ended": v["ended"],
@@ -463,7 +463,7 @@ class Handler(BaseHTTPRequestHandler):
         # request on it is read from the body's bytes (answered 501, "Unsupported method").
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         if path == "api/watch":
-            # The real server renews cua-driver's hold on the watched window's cursor; there is no driver here.
+            # The real server renews the driver's hold on the watched window's cursor; there is no driver here.
             return self.send(200, {"ok": True, "daemons": []})
         if path not in ("api/control", "api/front"):
             return self.send(404, {"error": "not found"})
