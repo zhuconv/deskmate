@@ -2,7 +2,7 @@
   "name": "Deskmate",
   "id": "io.github.zhuconv.deskmate",
   "version": "0.1.4",
-  "build": 6,
+  "build": 7,
   "icon": {
     "macos": "assets/icon-macos.png"
   },
@@ -39,6 +39,7 @@
         "DESKMATE_DRIVER",
         "DESKMATE_E2E",
         "DESKMATE_KEEP_VISIBLE",
+        "DESKMATE_ZENIUS",
         "USER",
         "LOGNAME",
         "SHELL",
