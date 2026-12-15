@@ -204,11 +204,17 @@ function TaskComposer(props: { draft: Signal<string>; kind: Signal<AgentKind | n
     <ModelPicker task={() => (choosingNew() ? null : task())} kind={newKind} onKind={(next) => kind.set(next)} kinds={kinds}
       anchor={composerBox} />
   );
+  let field: InputRef | null = null;
   const editor = (
-    <ComposerInput value={draft()} onChange={({ value }) => draft.set(value)} multiline submitBehavior="submit"
-      readonly={!canWrite()} onSubmit={submit} placeholder={placeholder()} accessibilityLabel="Task for the agent"
-      testID="composer" />
+    <ComposerInput ref={(node) => { field = node; }} value={draft()} onChange={({ value }) => draft.set(value)} multiline
+      submitBehavior="submit" readonly={!canWrite()} onSubmit={submit} placeholder={placeholder()}
+      accessibilityLabel="Task for the agent" testID="composer" />
   );
+  // New task gives the box the keyboard, to type the task straight away. Coming from a task it is the same box, so
+  // nothing focuses it by itself; the moment's wait lets a menu that chose New task give the window back the keyboard.
+  effect(() => {
+    if (choosingNew()) setTimeout(() => field?.focus(), 50);
+  });
   const sendOrStop = (
     <IconCircleButton
       icon={stopping() ? "stop" : "arrow-up"}
