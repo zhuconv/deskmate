@@ -138,6 +138,42 @@ export async function deskmateDriver(tag: string | null = null): Promise<McpServ
     env: tag ? [...env, { name: SESSION_TAG, value: tag }] : env };
 }
 
+/** zenius: it works web apps in the person's Zen browser, each task in a space of its own there, so nothing on the
+ * person's screen moves (`zenius mcp` serves its tools; `zenius skill` is its guide). */
+const zeniusPath = () => `${home()}/.local/bin/zenius`;
+
+let zeniusCheck: { at: number; ready: boolean } | null = null;
+
+/** Whether zenius answers (asked at most once a minute), run as the driver is: through /usr/bin/env, no stat first. */
+async function zeniusReady(): Promise<boolean> {
+  if (zeniusCheck && Date.now() - zeniusCheck.at < 60_000) return zeniusCheck.ready;
+  let ready = false;
+  try {
+    const probe = fromHome(zeniusPath(), ["--version"]);
+    const out = await run(probe.command, probe.args, { timeoutMs: 10_000 });
+    ready = out.stdout.startsWith("zenius ");
+  } catch {
+    ready = false;
+  }
+  zeniusCheck = { at: Date.now(), ready };
+  return ready;
+}
+
+/** zenius's MCP server, beside our driver in Claude's and Codex's tasks, for the work that goes to the person's Zen
+ * browser instead (SLACK_IN_ZEN); null when zenius isn't installed or DESKMATE_ZENIUS=0 says not to. */
+export async function zeniusServer(): Promise<McpServer | null> {
+  if (process.env.DESKMATE_ZENIUS === "0" || !(await zeniusReady())) return null;
+  return { name: "zenius", command: zeniusPath(), args: ["mcp"], env: [] };
+}
+
+/** Slack goes to its web app in Zen (12-15). Slack's desktop app can't be worked in the background without the
+ * person seeing it: made to count itself active it raises its window unless a window has focus within 50 ms, it
+ * reopens a closed window by raising it, and its window takes no background scrolling (12-14 to 12-15, on Slack
+ * 4.53 and an Electron 45.6.0 test window). zenius works the web app in a space of its own in Zen. */
+const SLACK_IN_ZEN = "- Slack: work in Slack's web app (https://app.slack.com) in Zen, with the zenius tools, never in "
+  + "the Slack desktop app: worked in the background, that app comes to the front. If Slack wants the user to sign "
+  + "in, hand the task to them with zenius's hand_off and wait.";
+
 /** The task's tag on its agent's driver connection: the driver reports where that agent works under it, whatever
  * tools the agent calls (a script names no window), and the app ends the agent's turn there by it. */
 const SESSION_TAG = "DESKMATE_DRIVER_SESSION_TAG";
@@ -178,13 +214,15 @@ const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 /** The system prompt of Claude's sessions in the app, in place of Claude Code's own (which is about coding): what
  * the agent is, how the person and the app share the Mac with it, and cua-driver-bench's advice to batch a task's
  * actions into one run_script (claude_arms.RUN_SCRIPT_ADDENDUM). */
-export function claudeSystemPrompt(now = new Date()): string {
+/** `zenius`: the task has zenius beside our driver, and Slack goes to it. */
+export function claudeSystemPrompt(now = new Date(), zenius = false): string {
   const today = `${DAYS[now.getDay()]}, ${MONTHS[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`;
   return [
     "You are a computer-use agent. You work on the user's Mac through the deskmate tools, in the background, "
       + `while the user goes on using the same Mac. Today is ${today}.`,
     "- Operate only the apps the task names. Stay in the background: don't bring windows to the front, take over the "
       + "mouse or keyboard, or move or resize windows unless the task asks for it.",
+    ...(zenius ? [SLACK_IN_ZEN] : []),
     "- The user can watch the window you work in, take it over and hand it back. While you work, the app enlarges each "
       + "window you read so it keeps drawing behind the user's windows, and puts it back when you finish. A window that "
       + "comes to the front or changes size while you work is the user or the app: look again and carry on.",
@@ -230,10 +268,11 @@ function stepRules(asks: string): string[] {
  * agy only append), Claude's when the app has no driver of its own to give it (it then keeps the person's Claude
  * Code setup). The person's two rules, and for Codex and agy what to do when no answer comes: Codex's question
  * doesn't hold its turn (it waits by sleeping, some minutes), and agy's can time out. */
-export function appendedPrompt(kind: AgentKind): string {
+export function appendedPrompt(kind: AgentKind, zenius = false): string {
   const asks = kind === "claude" ? CLAUDE_ASKS : OWN_TOOL_ASKS;
   return [
     "You work on the user's Mac for them, in Deskmate: an app that shows the user your work and your questions.",
+    ...(zenius ? [SLACK_IN_ZEN] : []),
     ...stepRules(asks),
     ...(kind === "claude" ? [] : ["- Go ahead with such a step only on the user's yes. If no answer comes, leave it "
       + "undone and say what you were about to do."]),
@@ -296,6 +335,7 @@ async function ensureClaudeWorkspace(cwd: string) {
  * system prompt gets (see appendedPrompt), and Claude's own options. */
 export async function sessionParams(kind: AgentKind, cwd: string, tag: string | null = null): Promise<Record<string, unknown>> {
   const driver = kind === "claude" || kind === "codex" ? await deskmateDriver(tag) : null;
+  const zenius = kind === "claude" || kind === "codex" ? await zeniusServer() : null;
   const claude = { disallowedTools: CLAUDE_DISALLOWED };
   const append = (text: string) => ({ mode: "append", content: [{ type: "text", text }] });
   // agy keeps the driver its own config names; it takes an appended prompt under its own _meta key (the ACP
@@ -304,15 +344,18 @@ export async function sessionParams(kind: AgentKind, cwd: string, tag: string | 
   // Codex: our driver takes the place of the config.toml entry of the same name (deskmate), for this session
   // only; an entry under another name, such as cua-driver, stays beside it. Without it the agent keeps its
   // own config, with the driver it names.
-  if (kind === "codex") return { cwd, mcpServers: driver ? [driver] : [], systemPrompt: append(appendedPrompt(kind)) };
+  if (kind === "codex") {
+    const servers = [driver, zenius].filter((server): server is McpServer => server !== null);
+    return { cwd, mcpServers: servers, systemPrompt: append(appendedPrompt(kind, zenius !== null)) };
+  }
   if (kind === "test") return { cwd, mcpServers: [] };
   if (!driver) return { cwd, mcpServers: [], systemPrompt: append(appendedPrompt(kind)), _meta: { claudeCode: { options: claude } } };
-  // Claude with our driver as its only MCP server: the app's own system prompt and setup.
+  // Claude with our driver, and zenius when it's there, as its only MCP servers: the app's own system prompt and setup.
   await ensureClaudeWorkspace(cwd);
   return {
     cwd,
-    mcpServers: [driver],
-    systemPrompt: { mode: "override", content: [{ type: "text", text: claudeSystemPrompt() }] },
+    mcpServers: zenius ? [driver, zenius] : [driver],
+    systemPrompt: { mode: "override", content: [{ type: "text", text: claudeSystemPrompt(new Date(), zenius !== null) }] },
     _meta: { claudeCode: { options: { ...claude, ...CLAUDE_SETUP, strictMcpConfig: true } } },
   };
 }

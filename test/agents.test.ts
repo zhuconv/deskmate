@@ -2,7 +2,7 @@
 //   nsh test test/agents.test.ts
 //   DESKMATE_DRIVER=0 nsh test test/agents.test.ts      also Claude without the app's driver
 import { expect, test } from "nsh/test";
-import { appendedPrompt, QUESTION_IN, sessionParams } from "../src/acp/agents";
+import { appendedPrompt, claudeSystemPrompt, QUESTION_IN, sessionParams, zeniusServer } from "../src/acp/agents";
 
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
 const CWD = "/tmp/deskmate-agents-test";
@@ -11,7 +11,8 @@ const appended = (text: string) => ({ mode: "append", content: [{ type: "text", 
 test("agy gets the rules under its own _meta key, Codex in ACP's systemPrompt field", async () => {
   expect(await sessionParams("agy", CWD)).toEqual({ cwd: CWD, mcpServers: [],
     _meta: { antigravity: { systemPrompt: { append: appendedPrompt("agy") } } } });
-  expect((await sessionParams("codex", CWD)).systemPrompt).toEqual(appended(appendedPrompt("codex")));
+  const zenius = (await zeniusServer()) !== null;
+  expect((await sessionParams("codex", CWD)).systemPrompt).toEqual(appended(appendedPrompt("codex", zenius)));
   expect(await sessionParams("test", CWD)).toEqual({ cwd: CWD, mcpServers: [] });
 });
 
@@ -32,4 +33,18 @@ test("Codex and agy ask with their own question tool and leave the step undone w
   const claude = await sessionParams("claude", CWD);
   expect(claude.systemPrompt).toEqual(appended(appendedPrompt("claude")));
   expect(claude.mcpServers).toEqual([]);
+});
+
+test("with zenius there, Slack goes to its web app in Zen through zenius's tools", async () => {
+  for (const text of [claudeSystemPrompt(new Date(), true), appendedPrompt("codex", true), appendedPrompt("claude", true)]) {
+    expect(text.includes("Slack's web app (https://app.slack.com) in Zen, with the zenius tools")).toBe(true);
+    expect(text.includes("never in the Slack desktop app")).toBe(true);
+  }
+  for (const text of [claudeSystemPrompt(new Date()), appendedPrompt("codex"), appendedPrompt("agy")]) {
+    expect(text.includes("Slack")).toBe(false);
+  }
+  const zenius = await zeniusServer();
+  const names = ((await sessionParams("codex", CWD)).mcpServers as { name: string }[]).map((server) => server.name);
+  expect(names.includes("zenius")).toBe(zenius !== null);
+  if (zenius) expect(zenius.args).toEqual(["mcp"]);
 });
