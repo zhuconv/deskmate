@@ -2,7 +2,7 @@
   "name": "Deskmate",
   "id": "io.github.zhuconv.deskmate",
   "version": "0.1.4",
-  "build": 7,
+  "build": 8,
   "icon": {
     "macos": "assets/icon-macos.png"
   },
