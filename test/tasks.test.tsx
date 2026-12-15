@@ -194,6 +194,9 @@ withAgent("takes the window over mid-turn, then a message hands it back", async 
   expect(has(app.texts(), "Stopped")).toBe(false);
   // The person holds the window now: it stays the size it is, for what they do in it.
   expect(givenBack(app).length).toBe(0);
+  await app.rightClick("label:Tasks >> text:Slowly fill in the expense form");
+  expect(app.menu()?.find((item) => item.label === "Archive")?.disabled).toBe(true);
+  await app.closeMenu();
   await app.type("id:composer", "I filled in the date myself");
   await app.submit("id:composer");
   await app.waitFor("text:You handed the window back to Test agent.", { timeout: 5000 });
@@ -250,6 +253,12 @@ withAgent("lists the task once: not again under Terminal sessions, where the bac
   expect(has(texts, "the task again")).toBe(false);
   expect(has(texts, "Agent · expense-form")).toBe(false);
   await app.press("text:Deny");
+  // Neither copy should come back when the task leaves the main list.
+  await app.waitFor("label:Done", { timeout: 15000 });
+  await app.rightClick("label:Tasks >> text:Fill in the date on the expense form");
+  await app.chooseMenuItem("Archive");
+  expect(has(app.texts(), "the task again")).toBe(false);
+  expect(has(app.texts(), "Agent · expense-form")).toBe(false);
 });
 
 withAgent("shows the watch bar whenever the agent's window is in front, however it got there, and only then", async () => {

@@ -1,12 +1,12 @@
 // The sidebar, as a Mac app's source list: the window's buttons in its top row with the sidebar's toggle and the ⋯ menu
 // (New task, Settings), then the tasks the app started and the sessions the server reads from terminals. Each row has
 // its kind's icon, and at its end what its agent is doing: a spinner, a dot when it needs the person, else how long ago.
-import { View, type JSX } from "nsh";
+import { signal, View, type JSX } from "nsh";
 import { TitleBar } from "nsh/base";
 import type { Agent } from "./api";
 import { sessionState, taskState, withStatus, type AgentState } from "./AgentStatus";
 import { sizeToken, space, TextLabel, token } from "./obf/appearance";
-import { ScrollArea } from "./obf/content";
+import { NumberBadge, ScrollArea } from "./obf/content";
 import { Icon, type LibraryIconName } from "./obf/icon";
 import { NavigationHeading, NavigationItem, NavigationLabel } from "./obf/navigation";
 import { StatusDot } from "./obf/selection";
@@ -14,8 +14,10 @@ import { Spinner } from "./obf/spinner";
 import { workbenchLayout } from "./obf/workbench";
 import { afterWindowButtons, TOOLBAR, WindowControls } from "./chrome";
 import { ago, agentName, sessionTitle } from "./format";
-import { agentList, currentSelection, localNow, pickAgent, pickTask, serverNow, shownAgent } from "./store";
-import { taskList, type Task } from "./tasks";
+import {
+  activeTasks, agentList, archivedTasks, currentSelection, localNow, pickAgent, pickTask, serverNow, shownAgent,
+} from "./store";
+import type { Task } from "./tasks";
 import { openTaskMenu } from "./taskMenu";
 
 export const SIDEBAR_WIDTH = workbenchLayout.navMediumWidth;
@@ -66,7 +68,7 @@ function TaskRow(props: { task: () => Task }) {
     const s = currentSelection();
     return s.kind === "task" && s.id === t().id;
   };
-  // A right click renames the task or copies its title or session id.
+  // The same menu follows the task into Archived, where Unarchive brings it back.
   return (
     <View onContextMenu={(e) => openTaskMenu(t(), e.pagePosition, () => pickTask(t().id))}>
       <Row
@@ -100,12 +102,33 @@ function AgentRow(props: { agent: () => Agent }) {
   );
 }
 
-function Section(props: { title: string; children?: JSX.Element }) {
+function Section(props: { title: string; heading?: JSX.Element; children?: JSX.Element }) {
   return (
     <View role="group" accessibilityLabel={props.title} style={{ gap: sizeToken("layout.navigationPanel.scrollbarGap") }}>
-      <NavigationHeading label={props.title} />
+      {props.heading ?? <NavigationHeading label={props.title} />}
       {props.children}
     </View>
+  );
+}
+
+function Archived() {
+  const expanded = signal(false);
+  const count = () => archivedTasks().length;
+  const heading = (
+    <NavigationItem label={`Archived (${count()})`} expanded={expanded()} onPress={() => expanded.set(!expanded())}
+      leading={<Icon name={expanded() ? "chevron-down" : "chevron-right"} size="xs" tone="muted" />}
+      endContent={<NumberBadge value={count()} />}>
+      <NavigationLabel muted>Archived</NavigationLabel>
+    </NavigationItem>
+  );
+  return (
+    <Section title="Archived" heading={heading}>
+      <If when={expanded()}>
+        <Each of={archivedTasks()} key={(t) => t.id}>
+          {(t) => <TaskRow task={t} />}
+        </Each>
+      </If>
+    </Section>
   );
 }
 
@@ -121,9 +144,9 @@ export function Sidebar() {
       </TitleBar>
       <ScrollArea style={{ flex: 1, minHeight: 0 }} scrollbarVisibility="hover"
         contentStyle={{ paddingHorizontal: inset(), paddingTop: space(1), paddingBottom: space(3), gap: space(3) }}>
-        <If when={taskList().length > 0}>
+        <If when={activeTasks().length > 0}>
           <Section title="Tasks">
-            <Each of={taskList()} key={(t) => t.id}>
+            <Each of={activeTasks()} key={(t) => t.id}>
               {(t) => <TaskRow task={t} />}
             </Each>
           </Section>
@@ -138,6 +161,9 @@ export function Sidebar() {
             </TextLabel>
           </If>
         </Section>
+        <If when={archivedTasks().length > 0}>
+          <Archived />
+        </If>
       </ScrollArea>
     </View>
   );

@@ -22,6 +22,7 @@ export type Activity = { key: string; kind: "activity"; steps: number; ms: numbe
 
 const agents = signal<api.Agent[]>([]);
 const selection = signal<Selection>({ kind: "server", id: null });
+const archived = signal<Record<string, boolean>>({});
 /** The server's session the person picked; null lets the server pick the busiest. */
 const pinned = () => {
   const s = selection();
@@ -36,6 +37,17 @@ const control = signal<api.Control | null>(null);
 const skew = signal(0);
 const open = signal<Record<string, boolean>>({});
 const clock = signal(Date.now() / 1000);
+
+/** Archiving only moves a task in the sidebar. Both lists keep their order and the agent keeps its session. */
+export const isArchived = (task: Task) => !!archived()[task.id];
+export const activeTasks = computed(() => taskList().filter((t) => !isArchived(t)));
+export const archivedTasks = computed(() => taskList().filter(isArchived));
+
+/** After Take over the turn has stopped, but the agent still waits for the person to hand the window back. */
+export function canArchive(task: Task) {
+  const state = task.state();
+  return state === "failed" || state === "ended" || (state === "idle" && !task.held());
+}
 
 /** The backend's sessions, less the tasks this app started: the backend sees their agents use the driver too
  * and lists them as `<agent>-<session id>`, which would show each task a second time under Terminal sessions. */
@@ -134,6 +146,15 @@ export function pickTask(id: string) {
 export function pickNew() {
   selection.set({ kind: "new" });
   stopChat();
+}
+
+/** The agent may have started another turn since the menu opened. */
+export function setArchived(task: Task, archive: boolean) {
+  if (archive && !canArchive(task)) return;
+  batch(() => {
+    archived.update((byId) => ({ ...byId, [task.id]: archive }));
+    if (archive && shownTask() === task) pickNew();
+  });
 }
 
 /** Starts a task with this agent and shows it. */

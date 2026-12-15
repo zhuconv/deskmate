@@ -1,8 +1,8 @@
-// A task's own actions, from the menu of its row in the sidebar (a right click): rename it, and copy its title or
-// its agent's session id (`claude --resume <id>` goes on with it in a terminal). A double click on the toolbar's
-// title renames it too.
+// A right click on a task's row lets the person rename or archive it, or copy its title or its agent's session id
+// (`claude --resume <id>` goes on with it in a terminal). A double click on the toolbar's title renames it too.
 import { Clipboard, signal } from "nsh";
 import { isAvailable, Menu } from "nsh/desktop";
+import { canArchive, isArchived, setArchived } from "./store";
 import type { Task } from "./tasks";
 
 /** The task whose title the toolbar is editing now. */
@@ -23,11 +23,15 @@ export async function copyFor(task: Task, text: string, what: string) {
 /** The menu's items; `rename` starts renaming the task (once the menu has closed). */
 export function taskMenu(task: Task, rename: () => void) {
   const session = task.agentSession();
+  const archived = isArchived(task);
   return [
     { label: "Rename…", onSelect: rename },
     { type: "separator" as const },
     { label: "Copy Title", onSelect: () => void copyFor(task, task.title(), "title") },
     { label: "Copy Session ID", disabled: !session, onSelect: () => { if (session) void copyFor(task, session, "session ID"); } },
+    { type: "separator" as const },
+    { label: archived ? "Unarchive" : "Archive", disabled: !archived && !canArchive(task),
+      onSelect: () => setArchived(task, !archived) },
   ];
 }
 
