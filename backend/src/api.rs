@@ -288,7 +288,13 @@ pub fn bring_forward(app: &App, body: &Value) -> Map {
             }
         }
     }
-    let (_, err) = app.driver.call("bring_to_front", obj! { "pid" => pid, "window_id" => wid }, 15.0);
+    // The person pressed Watch: that is their yes to the window coming forward, which the driver
+    // otherwise refuses to anyone Deskmate didn't start.
+    let (_, err) = app.driver.call(
+        "bring_to_front",
+        obj! { "pid" => pid, "window_id" => wid, "user_allowed_foreground" => true },
+        15.0,
+    );
     if let Some(err) = err {
         // The driver's reason is for its own callers; the person gets what they can do.
         println!("deskmate: {} bring-forward {}/{}: {}", clock(), p, w, take_chars(first_line(strip(&err)), 300));

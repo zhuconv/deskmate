@@ -625,7 +625,9 @@ fn windows_through_http() {
     assert_eq!(post_json(port, "api/front", r#"{"pid": "1", "window_id": 78}"#).get("error").as_str(), Some("bad request"));
     let calls = calls.lock().unwrap();
     assert!(calls.iter().all(|(_, args)| args.get_opt("session").is_none()));
-    assert!(calls.iter().any(|(n, a)| n == "bring_to_front" && a == &Value::Object(obj! { "pid" => 501i64, "window_id" => 77i64 })));
+    // Pressing Watch is the person's yes to bringing the window forward.
+    assert!(calls.iter().any(|(n, a)| n == "bring_to_front"
+        && a == &Value::Object(obj! { "pid" => 501i64, "window_id" => 77i64, "user_allowed_foreground" => true })));
 }
 
 #[test]
